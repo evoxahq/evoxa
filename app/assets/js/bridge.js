@@ -127,6 +127,10 @@
       if (Native) { call('setSystemStt', !!on); return; }
     },
 
+    setContinuous: function (on) {
+      if (Native) { call('setContinuous', !!on); return; }
+    },
+
     voiceLog: function () {
       if (Native) return String(call('voiceLog') || '');
       return '';

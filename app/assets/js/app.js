@@ -37,6 +37,8 @@
     device: {},
     busy: false,
     listening: false,
+    continuous: false,
+    contFails: 0,
     speaking: false,
     wakeOn: false,
     systemStt: false,
@@ -1192,6 +1194,15 @@
     listenWatch = setTimeout(function () {
       listenWatch = null;
       if (!S.listening || S.speaking) return;
+      if (S.continuous) {
+        // A continuous session never gives up on one stalled recognizer run.
+        S.listening = false;
+        B.stopListen();
+        setState('listening');
+        setLive('Listening…');
+        scheduleContinue(420);
+        return;
+      }
       S.listening = false;
       $('btnMic').classList.remove('listening');
       $('btnMic').classList.remove('wake');
@@ -1233,15 +1244,28 @@
     if (!followUp) SFX.blip(760, 0.08, 'sine', 0.02);
   }
 
-  function startVoiceFollowUp() {
+  function scheduleContinue(delay) {
     clearFollowTimer();
-    if (S.systemStt) return false;
-    if (!S.settings.voiceLoop || !S.voiceTurn) return false;
-    if (!canListenNow()) return false;
-    if (S.followUps >= 6) { S.followUps = 0; return false; }
-    S.followUps++;
     followTimer = setTimeout(function () {
       followTimer = null;
+      if (!S.continuous || !canListenNow()) return;
+      beginListening(true);
+    }, delay);
+  }
+
+  function startVoiceFollowUp() {
+    clearFollowTimer();
+    var continuous = !!S.continuous;
+    if (S.systemStt && !continuous) return false;
+    if (!continuous && !(S.settings.voiceLoop && S.voiceTurn)) return false;
+    if (!canListenNow()) return false;
+    if (!continuous) {
+      if (S.followUps >= 6) { S.followUps = 0; return false; }
+      S.followUps++;
+    }
+    followTimer = setTimeout(function () {
+      followTimer = null;
+      if (!S.continuous && !S.settings.voiceLoop) return;
       if (!canListenNow()) return;
       beginListening(true);
     }, 380);
@@ -1285,6 +1309,7 @@
     } else if (d.state === 'ready') {
       if (!d.wake) { setState('listening'); setLive('Listening…'); armListenWatch(); }
     } else if (d.state === 'speech') {
+      S.contFails = 0;
       if (d.wake) {
         setState('wake', 'WAKE WORD');
       } else {
@@ -1297,6 +1322,7 @@
       if (!d.wake) { setState('thinking', 'PROCESSING'); setLive(''); }
     } else if (d.state === 'system') {
       // Native fell back to the phone's own voice screen.
+      S.contFails = 0;
       S.systemStt = true;
       if ($('swSystemStt')) $('swSystemStt').setAttribute('aria-checked', 'true');
       S.listening = true;
@@ -1333,6 +1359,12 @@
       S.listening = false;
       clearListenWatch();
       $('btnMic').classList.remove('listening');
+      if (S.continuous) {
+        setState('listening');
+        setLive('Listening…');
+        scheduleContinue(420);
+        return;
+      }
       setLive('');
       setState('idle');
       toast('I did not hear anything — tap the mic and speak', true);
@@ -1345,6 +1377,11 @@
       setState('idle');
       toast('Allow microphone access to talk to Evoxa', true);
     } else if (d.state === 'idle') {
+      if (S.systemStt && S.continuous) {
+        S.continuous = false;
+        S.voiceTurn = false;
+        if (B.setContinuous) B.setContinuous(false);
+      }
       S.listening = false;
       clearListenWatch();
       $('btnMic').classList.remove('listening');
@@ -1363,15 +1400,30 @@
         setLive('Say “Evoxa…”');
         return;
       }
+      var code = typeof d.code === 'number' ? d.code : parseInt(d.code, 10);
+      if (S.continuous && code !== 9 && code !== 13) {
+        S.contFails++;
+        if (S.contFails <= 3) {
+          S.listening = false;
+          setState('listening');
+          setLive('Listening again…');
+          scheduleContinue(code === 6 || code === 7 ? 500 : 1200);
+          return;
+        }
+        S.contFails = 0;
+        S.continuous = false;
+        if (B.setContinuous) B.setContinuous(false);
+      }
       S.listening = false;
       $('btnMic').classList.remove('listening');
       setLive('');
       setState('idle');
-      var code = typeof d.code === 'number' ? d.code : parseInt(d.code, 10);
       toast(sttErrorMessage(code), true);
       SFX.error();
       resumeWake();
     } else if (d.state === 'denied') {
+      S.continuous = false;
+      if (B.setContinuous) B.setContinuous(false);
       S.wakeOn = false; S.settings.wake = false; save(); syncSettingsUI();
       $('btnMic').classList.remove('wake');
       $('btnMic').classList.remove('listening');
@@ -1381,6 +1433,8 @@
         'Allow Microphone for Evoxa in Android settings, then come back and tap the mic. Voice input and wake word cannot work without it.',
         'Open settings', function () { B.settings('apps'); });
     } else if (d.state === 'unavailable') {
+      S.continuous = false;
+      if (B.setContinuous) B.setContinuous(false);
       S.listening = false;
       clearListenWatch();
       $('btnMic').classList.remove('listening');
@@ -1394,6 +1448,7 @@
   function handleSpeech(d) {
     if (!d) return;
     if (d.final) {
+      S.contFails = 0;
       S.listening = false;
       clearListenWatch();
       $('btnMic').classList.remove('listening');
@@ -1452,17 +1507,33 @@
 
   function micTap() {
     haptic(10);
-    if (S.listening) {
-      B.stopListen();
-      S.listening = false;
+    if (S.continuous || S.listening) {
+      S.continuous = false;
+      S.contFails = 0;
+      S.followUps = 0;
+      S.voiceTurn = false;
+      clearFollowTimer();
       clearListenWatch();
+      if (B.setContinuous) B.setContinuous(false);
+      if (S.listening) B.stopListen();
+      if (S.speaking) {
+        B.stopSpeak();
+        S.speaking = false;
+        $('btnMic').classList.remove('speaking');
+      }
+      S.listening = false;
+      $('btnMic').classList.remove('listening');
+      $('btnMic').classList.remove('wake');
       setState('idle');
       setLive('');
       return;
     }
     if (S.busy) { toast('Still working — one second'); return; }
+    S.continuous = true;
+    S.contFails = 0;
     S.followUps = 0;
     S.voiceTurn = true;
+    if (B.setContinuous) B.setContinuous(true);
     beginListening(false);
   }
 

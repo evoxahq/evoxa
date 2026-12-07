@@ -130,6 +130,7 @@ public class MainActivity extends Activity {
     private int manualNoMatch = 0;
     private int startTries = 0;
     private boolean heardAudio = false;
+    private boolean continuousListen = false;
     private long sessionStartMs = 0L;
     private String engineName = "default";
     private final ArrayDeque<String> sttLog = new ArrayDeque<>();
@@ -617,7 +618,9 @@ public class MainActivity extends Activity {
             }
             @Override public void onBufferReceived(byte[] buffer) { }
             @Override public void onEndOfSpeech() {
-                if (!wakeMode) emit("stt", "{\"state\":\"processing\",\"wake\":false}");
+                if (!wakeMode && (!continuousListen || heardAudio)) {
+                    emit("stt", "{\"state\":\"processing\",\"wake\":false}");
+                }
             }
             @Override public void onError(int error) {
                 recognizing = false;
@@ -644,6 +647,16 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (manualWant && !speaking) {
+                    boolean silenceEnd = error == SpeechRecognizer.ERROR_NO_MATCH
+                            || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+                    if (continuousListen && silenceEnd && heardAudio && !systemStt) {
+                        // The engine heard the room but the user paused. Keep the
+                        // hands-free session open instead of ending the turn.
+                        logStt("continuous restart");
+                        emit("stt", "{\"state\":\"listening\",\"wake\":false}");
+                        scheduleListenStart(250);
+                        return;
+                    }
                     if (error == SpeechRecognizer.ERROR_NO_MATCH
                             || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                             || error == SpeechRecognizer.ERROR_AUDIO) {
@@ -705,6 +718,13 @@ public class MainActivity extends Activity {
                 if (wakeMode && wakeWant && !speaking) {
                     scheduleWakeRestart(350);
                 } else if (!wakeMode) {
+                    if (continuousListen) {
+                        logStt("continuous empty result");
+                        manualWant = true;
+                        emit("stt", "{\"state\":\"listening\",\"wake\":false}");
+                        scheduleListenStart(250);
+                        return;
+                    }
                     manualWant = false;
                     emit("stt", "{\"state\":\"empty\",\"wake\":false}");
                 }
@@ -1579,6 +1599,7 @@ public class MainActivity extends Activity {
                 o.put("wake", wakeWant);
                 o.put("listening", recognizing);
                 o.put("systemStt", systemStt);
+                o.put("continuous", continuousListen);
                 o.put("engine", engineName);
                 try {
                     AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -1613,6 +1634,15 @@ public class MainActivity extends Activity {
             runMain(() -> {
                 setSystemSttPref(on);
                 logStt("systemStt=" + on);
+            });
+        }
+
+        @JavascriptInterface
+        public void setContinuous(boolean on) {
+            runMain(() -> {
+                continuousListen = on;
+                if (!on) manualNoMatch = 0;
+                logStt("continuous=" + on);
             });
         }
 

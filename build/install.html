@@ -55,18 +55,18 @@
     <h1>EVOXA</h1>
     <p class="sub">PERSONAL INTELLIGENCE · FREE STACK</p>
 
-    <a class="dl" href="Evoxa-1.7.apk" download>Download Evoxa 1.7 APK</a>
-    <div class="meta">146 KB · Android 8.0+ · signed · version 1.7 (code 8)</div>
+    <a class="dl" href="Evoxa-1.8.apk" download>Download Evoxa 1.8 APK</a>
+    <div class="meta">146 KB · Android 8.0+ · signed · version 1.8 (code 9)</div>
 
     <div class="steps">
-      <b>WHAT'S NEW IN 1.7</b>
+      <b>WHAT'S NEW IN 1.8</b>
       <ol>
-        <li><b>Mic tap works even when the phone engine fails.</b> Evoxa now prefers the Google speech engine, retries with minimal settings, then opens the phone's own voice-input screen automatically if the embedded engine keeps returning "no match".</li>
-        <li><b>Manual tap vs wake word race fixed.</b> A manual tap now cancels any active wake session, waits for the audio path to clear, and never silently drops the request.</li>
-        <li><b>New "Phone voice input" switch.</b> In Voice settings you can force the phone's voice screen any time, or turn it off to go back to the embedded recognizer.</li>
-        <li><b>Honest error messages.</b> "No match" now says the speech service is not hearing the mic (often the Google app's microphone permission), instead of blaming your pronunciation.</li>
-        <li><b>Copy voice log.</b> The Voice panel can copy the last 40 native speech events so a failure can be reported without adb.</li>
-        <li><b>Muted-microphone detection.</b> If Android is blocking the mic, Evoxa explains how to turn it back on.</li>
+        <li><b>Tap once, talk continuously.</b> A single mic tap now starts a hands-free conversation session: after every answer Evoxa listens again automatically, no second tap needed.</li>
+        <li><b>Tap again to stop.</b> One more tap ends the session immediately — it also stops the current spoken answer.</li>
+        <li><b>Pauses don’t end the session.</b> If you go quiet, the recognizer restarts silently instead of dropping you back to standby. The 12-second watchdog now restarts continuous sessions rather than closing them.</li>
+        <li><b>Bounded failures.</b> Three consecutive engine failures stop the loop with a clear message, so a broken recognizer cannot spin forever.</li>
+        <li><b>Works with the phone voice screen too.</b> Continuous mode reopens the phone's own voice input after each answer when the embedded engine is unavailable.</li>
+        <li><b>All 1.7 fixes included:</b> Google-engine preference, wake/manual race fix, no-match fallback, Phone voice input switch and Copy voice log.</li>
       </ol>
     </div>
 
@@ -76,7 +76,7 @@
         <li>Tap the download button above.</li>
         <li>When Chrome warns, choose <b>Download anyway</b>.</li>
         <li>Open the download and allow <b>Install unknown apps</b>.</li>
-        <li>Launch Evoxa. Tap the mic and allow microphone access. The built-in brain works with no key; add a free key later for faster replies.</li>
+        <li>Launch Evoxa. Tap the mic once and allow microphone access — it keeps listening until you tap the mic again. The built-in brain works with no key; add a free key later for faster replies.</li>
         <li>If the mic still fails, allow Microphone for the <b>Google</b> app in Android settings, or turn on <b>Voice → Phone voice input</b>.</li>
       </ol>
     </div>
@@ -84,13 +84,13 @@
     <div class="steps">
       <b>PROJECT EXPORT</b>
       <ol>
-        <li><a href="Evoxa-source-v1.7.zip" download>Source + all APKs (1.5 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
-        <li><a href="Evoxa-full-project-v1.7.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
+        <li><a href="Evoxa-source-v1.8.zip" download>Source + all APKs (1.6 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
+        <li><a href="Evoxa-full-project-v1.8.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
       </ol>
     </div>
 
     <div class="foot">
-      SHA-256<br><code>2f422b3244e04ca8c0534476dfababb5a8c01513c3372d03f1eee9e427ec4cff</code>
+      SHA-256<br><code>a4d573ca6415d2a667f78535e5b0edd029f1fee99548970c300606391ec24ed6</code>
     </div>
   </main>
 </body>

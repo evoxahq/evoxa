@@ -6,7 +6,7 @@ Evoxa is a native Android app with a custom HUD-style interface. It talks, liste
 
 - **No subscription. No account. No tracking.**
 - **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (146 KB, signed, Android 8.0+)
-- **Release copy:** [`build/Evoxa-1.7.apk`](build/Evoxa-1.7.apk)
+- **Release copy:** [`build/Evoxa-1.8.apk`](build/Evoxa-1.8.apk)
 
 ---
 
@@ -65,7 +65,7 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 - Streaming chat with a live "reactor" orb that responds to your voice level.
 - Native Android **text-to-speech** (choose any installed voice, rate, pitch).
 - Native **speech recognition** with live partial results and automatic retry after transient errors.
-- **Tap the mic to talk.** Tap again to stop. Tapping while Evoxa is speaking interrupts it and starts listening.
+- **Tap once to talk continuously.** A single tap starts a hands-free session: after every spoken answer Evoxa listens again automatically, and silence just restarts the recognizer. Tap the mic again to stop (it also stops the current answer).
 - **Microphone permission:** tapping the mic requests access and starts listening automatically once allowed.
 - **Hands-free follow-up:** optional Voice setting that listens again after a spoken answer, so you can keep the conversation going. Says “Go ahead…” and stops after six turns or silence.
 - **Wake word:** long-press the mic button to arm it, then say **"Evoxa"** + your command. Long-press again to disable.

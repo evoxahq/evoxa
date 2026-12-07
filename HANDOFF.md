@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-07** · release **1.7** (versionCode 8)
+Last updated: **2026-12-07** · release **1.8** (versionCode 9)
 
 ---
 
@@ -15,11 +15,11 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-1.7.apk`
-- SHA-256: `2f422b3244e04ca8c0534476dfababb5a8c01513c3372d03f1eee9e427ec4cff`
+- Release APK: `build/Evoxa-1.8.apk`
+- SHA-256: `a4d573ca6415d2a667f78535e5b0edd029f1fee99548970c300606391ec24ed6`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (1.7)
+## Current release highlights (1.8)
 
 - `SpeechRecognizer` is created/started/cancelled on the main thread via
   `runMain()` — the original silent-mic bug.
@@ -40,6 +40,12 @@ requests through free AI providers with an offline rule-based fallback.
 - New Voice controls: **Phone voice input** switch (`setSystemStt` persisted in
   `evoxa_voice` prefs), **Copy voice log** (`voiceLog()` returns the last 40
   events), and muted-microphone detection.
+- **1.8 continuous listening:** one mic tap starts a hands-free session
+  (`S.continuous`), every reply restarts the mic, silence restarts the
+  recognizer, and a second tap stops everything. Native `continuousListen`
+  (set via `setContinuous`) keeps ordinary silence in the embedded engine
+  instead of escalating to the system dialog; three consecutive JS-level
+  failures bound the loop. Works with the phone voice screen too.
 
 ## Voice bug status (was OPEN in 1.6, fixed for 1.7)
 
@@ -102,7 +108,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 8 --version-name 1.7`; bump both
+The script currently hardcodes `--version-code 9 --version-name 1.8`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `SHA256SUMS.txt` and this file.
 
@@ -115,10 +121,10 @@ node run.cjs          # boot + core UI
 node tooltest.cjs     # tool-call parsing
 node actiontest.cjs   # YouTube/action resolution
 node braintest.cjs    # provider routing + fallback
-node voicetest.cjs    # mic tap → partial → final → reply → TTS → follow-up
+node voicetest.cjs    # tap → partial → reply → auto-listen → tap stop/restart
 ```
 
-All five pass as of 1.7. They mock the native layer, so they cannot catch
+All five pass as of 1.8. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer` failures.
 
 ## AI providers (no key required)

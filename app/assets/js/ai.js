@@ -257,7 +257,7 @@
     var headers = {
       'Content-Type': 'application/json',
       'Accept': 'text/event-stream',
-      'User-Agent': 'Evoxa/1.7 (Android)'
+      'User-Agent': 'Evoxa/1.8 (Android)'
     };
     if (cfg.key) headers['Authorization'] = 'Bearer ' + cfg.key;
     if (provider === 'openrouter') {
