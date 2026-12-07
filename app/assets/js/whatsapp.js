@@ -619,6 +619,28 @@
     return s.waAutoSend !== false;
   }
 
+  // When the user asked to auto-send but Accessibility is off, offer to turn
+  // it on instead of silently leaving the message sitting in the chat.
+  var a11yOffered = false;
+  function offerAutoSend(res) {
+    if (!res || res.scheduled || res.mode === 'auto' || !res.needsAccessibility) return;
+    if (a11yOffered) return;
+    a11yOffered = true;
+    try {
+      if (!ui || !ui.chooser) return;
+      setTimeout(function () {
+        ui.chooser('Auto-send is off. Turn Evoxa on in Accessibility and I will tap Send for you.', [
+          { label: 'Enable auto-send', sub: 'Open Accessibility settings', value: 'open' },
+          { label: 'I will tap Send', sub: 'Keep the chat open', value: 'later' }
+        ], function (choice) {
+          if (choice === 'open') {
+            try { if (B.whatsappOpenA11y) B.whatsappOpenA11y(); } catch (e) { }
+          }
+        });
+      }, 900);
+    } catch (e) { }
+  }
+
   function sendNow(parsed, contact) {
     var payload = {
       number: contact.number,
@@ -635,6 +657,7 @@
       return {
         ok: true, scheduled: true, at: sr.at || parsed.when.at, exact: sr.exact !== false,
         needsExactPermission: !!sr.needsExactPermission, id: sr.id,
+        notifications: sr.notifications, fullScreen: sr.fullScreen,
         name: payload.name, number: payload.number, message: payload.message
       };
     }
@@ -657,11 +680,17 @@
       var extra = '';
       if (res.needsExactPermission) {
         extra = '\n\n_For exact timing, allow “Alarms & reminders” in Settings → System → WhatsApp scheduling._';
-      } else if (!res.autoSend && !autoSendEnabled()) {
+      } else if (!autoSendEnabled()) {
         extra = '\n\n_Auto-send is off, so I will open the chat at that time for you to press send._';
       }
-      return 'Scheduled a **WhatsApp** message to **' + name + '** for **' + when + '**.\n\n“' +
-        (parsed.message || '') + '”' + extra;
+      if (res.notifications === false) {
+        extra += '\n\n_Allow notifications so this scheduled message can reach you._';
+      }
+      if (res.fullScreen === false) {
+        extra += '\n\n_Allow full-screen alerts to show it on the lock screen._';
+      }
+      return 'Scheduled a **WhatsApp** message to **' + name + '** for **' + when +
+        '**. It will fire even if Evoxa is closed.\n\n“' + (parsed.message || '') + '”' + extra;
     }
     if (res.mode === 'auto') {
       return 'Sending **' + (parsed.message || '') + '** to **' + name + '** on WhatsApp.';

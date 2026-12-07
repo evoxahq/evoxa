@@ -210,7 +210,18 @@
       else lines.push(st.business && !st.whatsapp ? 'WhatsApp Business' : 'WhatsApp');
       lines.push(st.contacts ? 'contacts allowed' : 'contacts needed');
       lines.push(st.a11y ? 'auto-send on' : 'chat mode');
+      lines.push(st.notifications === false ? 'alerts off' : 'alerts on');
       $('waStatus').textContent = lines.join(' · ');
+
+      if ($('btnWaNotify')) {
+        $('btnWaNotify').textContent = st.notifications === false ? 'Enable alerts' : 'Alerts on';
+      }
+      if ($('btnWaFullScreen')) {
+        $('btnWaFullScreen').textContent = st.fullScreen === false ? 'Lock-screen alerts' : 'Lock-screen on';
+      }
+      if ($('btnWaBattery')) {
+        $('btnWaBattery').textContent = st.battery === false ? 'Keep alarms running' : 'Background allowed';
+      }
     }
     if ($('waCountry')) $('waCountry').value = S.settings.waCountry ? '+' + String(S.settings.waCountry).replace(/^\+/, '') : '';
 
@@ -2414,6 +2425,18 @@
       B.whatsappOpenAlarmSettings();
       toast('Allow Alarms & reminders for exact scheduled sends');
     });
+    if ($('btnWaNotify')) $('btnWaNotify').addEventListener('click', function () {
+      B.whatsappOpenNotificationSettings();
+      toast('Allow notifications so scheduled messages can reach you');
+    });
+    if ($('btnWaFullScreen')) $('btnWaFullScreen').addEventListener('click', function () {
+      B.whatsappOpenFullScreenSettings();
+      toast('Allow full-screen alerts to show a scheduled message on the lock screen');
+    });
+    if ($('btnWaBattery')) $('btnWaBattery').addEventListener('click', function () {
+      B.whatsappOpenBatterySettings();
+      toast('Allow Evoxa to run without battery restrictions so alarms are not cancelled');
+    });
     if ($('btnWaCancelAll')) $('btnWaCancelAll').addEventListener('click', function () {
       var r = B.whatsappCancelAll ? B.whatsappCancelAll() : null;
       toast(r && r.cancelled ? 'Cancelled ' + r.cancelled + ' scheduled message' + (r.cancelled === 1 ? '' : 's') : 'Nothing was scheduled');
@@ -2528,8 +2551,10 @@
   B.on('wa', function (d) {
     if (!d) return;
     if (d.status === 'sent') toast('WhatsApp message sent' + (d.name ? ' to ' + d.name : ''));
-    else if (d.status === 'opened') toast('Scheduled WhatsApp chat opened' + (d.name ? ' for ' + d.name : ''));
+    else if (d.status === 'opened') toast('WhatsApp chat opened' + (d.name ? ' for ' + d.name : ''));
+    else if (d.status === 'notified') toast('Scheduled message ready — check the notification');
     else if (d.status === 'queued') toast('Scheduled message ready — tap the notification to open the chat');
+    else if (d.status === 'missed') toast('A scheduled message was missed', true);
     else if (d.status === 'timeout') toast('WhatsApp opened, but I could not tap Send — press Send', true);
     else if (d.status === 'failed') toast('Scheduled WhatsApp message failed', true);
     renderWaSettings();

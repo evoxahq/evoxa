@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-07** · release **2.2** (versionCode 13)
+Last updated: **2026-12-07** · release **2.3** (versionCode 14)
 
 ---
 
@@ -15,11 +15,37 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-2.2.apk`
-- SHA-256: `877a8bda4b5b7a392a9f53663c495993d7508de71ee44d0e462f1bf1f2775b0f`
+- Release APK: `build/Evoxa-2.3.apk`
+- SHA-256: `1f117f4d74d3a8d2fda5fc3c2cf50d10252a3d965477fe3ee44c1d6c535921b4`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (2.2)
+## Current release highlights (2.3)
+
+- **Scheduled WhatsApp sends now fire with Evoxa closed.** The old receiver
+  called `startActivity()` from the background, which Android 10+ silently
+  blocks. Delivery now goes through a high-priority notification whose
+  `PendingIntent` is launched by the system, which is always allowed.
+- **Locked phone support:** when the screen is off or the keyguard is up, the
+  notification is also a full-screen intent (`USE_FULL_SCREEN_INTENT`). It wakes
+  the screen and opens `WhatsAppLaunchActivity`, which shows the contact and
+  message, requests unlock, then opens the chat; Accessibility taps Send. A
+  secure lock cannot be bypassed by Android, but everything after unlock is
+  automatic.
+- **Alarms survive reboot and app updates:** `WhatsAppBootReceiver` re-arms
+  stored schedules on `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET` and
+  `TIMEZONE_CHANGED`. `MainActivity.onCreate` and every schedule-list read also
+  re-arm, recovering alarms cleared by a force-stop or an OEM cleanup.
+- **More reliable timing:** schedules use `setAlarmClock`, which is never
+  deferred by Doze and wakes the device. `USE_EXACT_ALARM` is declared for
+  sideloaded builds, with `canScheduleExactAlarms()` checks and an inexact
+  fallback. The settings panel exposes Alerts, Lock-screen alerts, Exact alarms
+  and battery-optimization shortcuts and shows their live state.
+- **Offline:** no network is needed at fire time. WhatsApp itself queues the
+  unsent message until connectivity returns.
+- Everything in 2.2 (deterministic WhatsApp parsing, contact resolution,
+  ambiguity chooser, aliases, SMS fallback) is unchanged.
+
+## Release highlights (2.2)
 
 - **WhatsApp messaging** works from natural language in both prompt styles:
   “Send Hii message to Maa on WhatsApp” and “Open WhatsApp and send Hii message
@@ -212,7 +238,7 @@ on embedded starts, minimal intent is the default, and `continuousMisses`
 escalates to the system voice screen after 10 dry turns. If the user reports
 again, ask for a fresh **Copy voice log** — it now starts with `recognizers …`.
 
-## WhatsApp implementation (2.2)
+## WhatsApp implementation (2.3)
 
 **Turn flow**
 
@@ -238,33 +264,66 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
 - `waDigits()` prefers the configured country code, then SIM/network country,
   then `PhoneNumberUtils.formatNumberToE164`; strips punctuation.
 - `installedPackage()` prefers `com.whatsapp`, then `com.whatsapp.w4b`.
-- `send()` arms a pending auto-send record (2 min expiry) only when Accessibility
-  is enabled, then starts `whatsapp://send` (fallback: `https://wa.me/…`).
-- `schedule()` stores items in `SharedPreferences`, arms `AlarmManager`
-  (`setExactAndAllowWhileIdle`, falling back to `setAndAllowWhileIdle`), and
-  returns the resolved timestamp. `WhatsAppSendReceiver` calls `send()` at fire
-  time, removes the item, posts a notification and broadcasts the result.
+- `send()` (immediate, app in foreground) arms a pending auto-send record (2 min
+  expiry) only when Accessibility is enabled, then starts `whatsapp://send`.
+- `schedule()` stores items in `SharedPreferences` and calls `armAlarm()`.
+  `armAlarm()` uses `setAlarmClock()` (exact, Doze-proof, wakes the device),
+  falling back to `setExactAndAllowWhileIdle()` and then `setAndAllowWhileIdle()`
+  when exact-alarm access is unavailable. It returns `exact`, `notifications`
+  and `fullScreen` so the UI can warn about missing access.
+- `restoreAlarms()` re-arms every future schedule and is called from
+  `WhatsAppBootReceiver` (boot, package replace, clock/timezone change) and from
+  `MainActivity.onCreate`. `listSchedules()` also re-arms while listing. A due
+  schedule is fired if it is at most 30 minutes late, otherwise it becomes a
+  “Missed scheduled message” notification.
+- `WhatsAppSendReceiver` handles `WA_SEND` and `WA_CANCEL`. `fireScheduled()`
+  has an at-most-once guard, removes the record, then:
+  - if Accessibility is enabled, the phone is unlocked and the screen is on, it
+    tries a direct chat launch and posts a notification as a backup;
+  - otherwise it posts a high-priority notification whose content intent points
+    at `WhatsAppLaunchActivity`. When the keyguard is up or the screen is off,
+    the same PendingIntent is attached with `setFullScreenIntent()`, which is
+    launched by the system (the allowed background-activity path).
+  Notifications carry **Open chat** and **Cancel** actions and a stable id;
+  `result()` cancels the card once a send is confirmed.
+- `WhatsAppLaunchActivity` (transparent, `showWhenLocked`, `turnScreenOn`) wakes
+  the screen, re-arms the pending auto-send, and requests keyguard dismissal.
+  After unlock it opens the prefilled WhatsApp chat and finishes; the
+  accessibility service taps Send. If WhatsApp is missing it finishes and the
+  notification explains why.
 - `EvoxaA11yService` watches `com.whatsapp` / `com.whatsapp.w4b`, finds the
   message input and Send control, fills the pending text if needed, taps Send,
-  and clears the pending record. It only acts on a fresh, valid pending request.
+  and clears the pending record. It only acts on a fresh, valid pending request;
+  the 15-second tapping window starts at the first WhatsApp event, not at arm
+  time, so a notification opened minutes later still works.
 
 **Caveats**
 
 - Auto-send requires the user to enable Evoxa in Android Accessibility. Without
   it, the chat opens prefilled and the user taps Send.
-- Exact scheduled sends need “Alarms & reminders” access on Android 12+;
-  otherwise the alarm is inexact and may fire late.
-- Scheduled delivery uses a BroadcastReceiver, because Android 10+ blocks plain
-  background activity starts. With Accessibility enabled the receiver can open
-  WhatsApp (accessibility is a BAL exemption) and auto-send. When Accessibility
-  is off or the phone is locked, it arms a 10-minute pending auto-send and posts
-  a high-priority notification whose tap opens the prefilled chat directly.
+- Delivery needs **Notifications** enabled. Scheduled messages are surfaced by a
+  notification; if the user denied POST_NOTIFICATIONS there is no UI to open the
+  chat when the app is dead. Settings shows “alerts off”.
+- On Android 14+, a locked-screen takeover additionally needs **Full-screen
+  alerts**. Without it the notification is still posted (heads-up / tray) and
+  opens the chat on tap. Settings shows “Lock-screen alerts”.
+- A secure lock screen cannot be bypassed by any third-party app. The alarm wakes
+  the phone and asks for unlock; the chat opens and auto-sends immediately after
+  unlocking. If the user cancels the unlock the card stays available.
+- Exact timing needs “Alarms & reminders” access on Android 12+ (the build also
+  declares `USE_EXACT_ALARM` for sideloaded installs). Without it the alarm is
+  inexact and may be delayed.
+- OEM battery savers (Xiaomi/Redmi, Oppo/Realme, Vivo, Samsung) can cancel alarms
+  after a swipe-away. The settings panel has **Keep alarms running**, which opens
+  the battery-optimization request. A true Android **force stop** clears all
+  alarms until Evoxa is opened again; `MainActivity.onCreate` then restores them.
+- Reboots and app updates are handled by `WhatsAppBootReceiver`; the schedules
+  themselves are in `SharedPreferences` and survive process death.
+- Offline sends need no network at fire time: the chat opens and WhatsApp queues
+  the message until connectivity returns. Auto-send taps Send while offline just
+  like while online.
 - Contacts are read on-device only. If permission is denied, Evoxa asks for a
   raw number instead.
-- Android may background-limit the app; scheduled sends are AlarmManager-based,
-  not a foreground service, so they survive app death but depend on alarm
-  delivery. A locked phone cannot auto-open WhatsApp; the notification path is
-  the fallback.
 - The parser is rule-based. Very unusual phrasings may fall through to the AI
   tool path (`whatsapp_send`), which uses the same resolver and reports
   `not-found` / `ambiguous` / `whatsapp-missing`.
@@ -303,7 +362,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 13 --version-name 2.2`; bump both
+The script currently hardcodes `--version-code 14 --version-name 2.3`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `EXPORT-README.md`, `SHA256SUMS.txt`
 and this file. Rebuild the source/full-project export zips last.
@@ -322,11 +381,11 @@ node stoptest.cjs     # STOP aborts thinking (button + notification + voice barg
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 ```
 
-All seven pass as of 2.2. They mock the native layer, so they cannot catch
+All seven pass as of 2.3. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer`, `AudioRecord`, contacts, alarm or accessibility
 failures. The WhatsApp test mocks `whatsappContacts` / `whatsappSend` /
-`whatsappSchedule`; real contact matching and intent delivery must be checked on
-a phone.
+`whatsappSchedule`; real contact matching, alarm delivery and lock-screen
+behavior must be checked on a phone.
 
 ## AI providers (no key required)
 

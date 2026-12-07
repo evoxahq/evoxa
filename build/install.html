@@ -55,18 +55,18 @@
     <h1>EVOXA</h1>
     <p class="sub">PERSONAL INTELLIGENCE · FREE STACK</p>
 
-    <a class="dl" href="Evoxa-2.2.apk" download>Download Evoxa 2.2 APK</a>
-    <div class="meta">178 KB · Android 8.0+ · signed · version 2.2 (code 13)</div>
+    <a class="dl" href="Evoxa-2.3.apk" download>Download Evoxa 2.3 APK</a>
+    <div class="meta">182 KB · Android 8.0+ · signed · version 2.3 (code 14)</div>
 
     <div class="steps">
-      <b>WHAT'S NEW IN 2.2</b>
+      <b>WHAT'S NEW IN 2.3</b>
       <ol>
-        <li><b>WhatsApp messaging by voice or text.</b> Say “Send Hii message to Maa on WhatsApp” or “Open WhatsApp and send Hii message to Maa”. Evoxa finds the contact on-device, opens the chat with the text prefilled, and taps Send for you when Accessibility is enabled.</li>
-        <li><b>Smart contact resolution.</b> Nicknames and aliases are remembered, duplicate names show an inline chooser, and a missing contact triggers a number request that is saved for next time.</li>
-        <li><b>Scheduled WhatsApp sends.</b> “Send Hello to Maa on WhatsApp in 10 minutes”, “WhatsApp Papa at 8 pm saying I'll be late”, or a full date and time. Alarms survive app restarts; list or cancel them by voice.</li>
-        <li><b>WhatsApp settings panel.</b> Auto-send toggle, country code, contacts/accessibility/alarm shortcuts, scheduled messages and saved numbers — all in Settings → System → WhatsApp.</li>
-        <li><b>Edge cases handled.</b> WhatsApp missing → SMS offer, missing number, ambiguous names, invalid numbers, and scheduling conflicts are explained instead of failing silently.</li>
-        <li><b>Everything from 2.1 included:</b> real STOP/cancel, barge-in while thinking, continuous background listening, and the keyless built-in brain.</li>
+        <li><b>Scheduled messages now fire with Evoxa closed.</b> The old alarm tried to open WhatsApp from the background, which Android 10+ blocks. Delivery now uses a system-launched notification, so it works after you swipe Evoxa away.</li>
+        <li><b>Locked phone support.</b> If the screen is off or locked, a full-screen alert wakes the phone and shows the message. Unlock and the chat opens; with Accessibility, Send is tapped for you. (Android never lets an app bypass a secure lock.)</li>
+        <li><b>Survives reboots and updates.</b> Schedules are restored after a reboot, app update, clock change, or app relaunch.</li>
+        <li><b>Works offline.</b> No internet is needed at send time — WhatsApp queues the message and delivers it when you reconnect.</li>
+        <li><b>Reliable timing and setup shortcuts.</b> Exact alarm-clock scheduling, plus in-app buttons for Notifications, Lock-screen alerts, Alarms &amp; reminders and battery optimization, with live status.</li>
+        <li><b>Everything from 2.2 included:</b> both WhatsApp prompt styles, contact chooser, saved numbers, scheduled list/cancel, and all voice work.</li>
       </ol>
     </div>
 
@@ -77,8 +77,9 @@
         <li>When Chrome warns, choose <b>Download anyway</b>.</li>
         <li>Open the download and allow <b>Install unknown apps</b>.</li>
         <li>Launch Evoxa. Tap the mic once and allow microphone access — it keeps listening until you tap the mic again or press STOP — and it keeps listening when the app is in the background. The built-in brain works with no key; add a free key later for faster replies.</li>
-        <li>For WhatsApp auto-send, enable Evoxa in <b>Settings → Accessibility</b>. Without it, Evoxa opens the chat with the message ready and you tap Send; a scheduled send posts a notification you tap instead.</li>
-        <li>For on-time scheduled messages, allow <b>Alarms &amp; reminders</b> for Evoxa (Android 12+).</li>
+        <li>For WhatsApp auto-send, enable Evoxa in <b>Settings → Accessibility</b>. Without it, Evoxa opens the chat with the message ready and you tap Send.</li>
+        <li>For scheduled messages allow <b>Notifications</b>, <b>Alarms &amp; reminders</b> (Android 12+), and on Android 14+ <b>Full-screen alerts</b>. The WhatsApp settings panel has a button for each.</li>
+        <li>On Xiaomi/Redmi, Oppo/Realme, Vivo or Samsung, also allow Evoxa to autostart or run without battery restrictions — otherwise the system can cancel alarms after a swipe-away.</li>
         <li>If the mic still fails, allow Microphone for the <b>Google</b> app in Android settings, or turn on <b>Voice → Phone voice input</b>.</li>
       </ol>
     </div>
@@ -86,13 +87,13 @@
     <div class="steps">
       <b>PROJECT EXPORT</b>
       <ol>
-        <li><a href="Evoxa-source-v2.2.zip" download>Source + all APKs (2.0 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
-        <li><a href="Evoxa-full-project-v2.2.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
+        <li><a href="Evoxa-source-v2.3.zip" download>Source + all APKs (2.4 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
+        <li><a href="Evoxa-full-project-v2.3.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
       </ol>
     </div>
 
     <div class="foot">
-      SHA-256<br><code>877a8bda4b5b7a392a9f53663c495993d7508de71ee44d0e462f1bf1f2775b0f</code>
+      SHA-256<br><code>1f117f4d74d3a8d2fda5fc3c2cf50d10252a3d965477fe3ee44c1d6c535921b4</code>
     </div>
   </main>
 </body>

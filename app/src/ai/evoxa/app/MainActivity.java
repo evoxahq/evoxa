@@ -247,6 +247,9 @@ public class MainActivity extends Activity {
         llm = EngineFactory.create(this, modelStore);
         modelDownloader = new ModelDownloader(this, modelStore, modelListener);
         registerDiagReceiver();
+        // A force-stop clears every AlarmManager entry, so rebuild schedules
+        // from storage whenever the app starts again.
+        try { WhatsAppKit.restoreAlarms(this); } catch (Exception ignored) { }
         try {
             IntentFilter stopFilter = new IntentFilter(ACTION_STOP);
             if (Build.VERSION.SDK_INT >= 33) {
@@ -2004,6 +2007,21 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void whatsappOpenAlarmSettings() {
             runOnUiThread(() -> WhatsAppKit.openExactAlarmSettings(MainActivity.this));
+        }
+
+        @JavascriptInterface
+        public void whatsappOpenNotificationSettings() {
+            runOnUiThread(() -> WhatsAppKit.openNotificationSettings(MainActivity.this));
+        }
+
+        @JavascriptInterface
+        public void whatsappOpenFullScreenSettings() {
+            runOnUiThread(() -> WhatsAppKit.openFullScreenSettings(MainActivity.this));
+        }
+
+        @JavascriptInterface
+        public void whatsappOpenBatterySettings() {
+            runOnUiThread(() -> WhatsAppKit.openBatterySettings(MainActivity.this));
         }
 
         @JavascriptInterface

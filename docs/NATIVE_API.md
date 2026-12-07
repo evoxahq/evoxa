@@ -82,7 +82,7 @@ model: the stub reports `true` while `state` can still be `missing`.
 Error codes: `offline`, `http`, `storage`, `checksum`, `io`, `busy`, `cancelled`
 (download) and `not_ready`, `cancelled`, `oom`, `native`, `io` (engine).
 
-## WhatsApp bridge (2.2)
+## WhatsApp bridge (2.3)
 
 All methods return JSON strings; `Bridge` parses them. Numbers are E.164-ish
 digits without `+` where WhatsApp expects them.
@@ -95,9 +95,13 @@ EvoxaNative.whatsappSchedule('{"number":"…","name":"Maa","message":"Hi","at":1
 EvoxaNative.whatsappSchedules()           // {ok, schedules:[…], now}
 EvoxaNative.whatsappCancel('s1')          // by id, or by name when no id matches
 EvoxaNative.whatsappCancelAll()
-EvoxaNative.whatsappStatus()              // {contacts, whatsapp, business, a11y, exactAlarms, countryCode}
+EvoxaNative.whatsappStatus()              // {contacts, whatsapp, business, a11y, exactAlarms,
+                                          //  notifications, fullScreen, battery, countryCode}
 EvoxaNative.whatsappSetCountry('91')
 EvoxaNative.whatsappOpenAlarmSettings()
+EvoxaNative.whatsappOpenNotificationSettings()
+EvoxaNative.whatsappOpenFullScreenSettings()
+EvoxaNative.whatsappOpenBatterySettings()
 EvoxaNative.whatsappOpenA11y()
 ```
 
@@ -108,6 +112,8 @@ Events:
 {"granted":true}
 // type = "wa"
 {"status":"sent","name":"Maa"}       // accessibility tapped Send
+{"status":"opened","name":"Maa"}     // scheduled chat opened directly
+{"status":"notified","name":"Maa"}   // scheduled notification/full-screen card posted
 {"status":"timeout","name":"Maa"}    // chat opened but Send was not found
 {"status":"failed","error":"…"}      // scheduled send failed
 ```
@@ -115,7 +121,15 @@ Events:
 `whatsappSend` returns `{ok, mode:"auto"|"manual", autoSend, number, name}` or
 `{ok:false, error:"bad-number"|"whatsapp-missing"|"open-failed"}`. On
 `whatsapp-missing` the JS offers SMS. A pending auto-send record expires after
-2 minutes so a stale chat cannot be sent by a later accessibility event.
+2 minutes for an immediate send and up to 10 minutes for a scheduled delivery,
+so a stale chat cannot be sent by a later accessibility event.
+
+`whatsappSchedule` returns the resolved `at` plus `exact`, `notifications` and
+`fullScreen`. `false` on the latter two means the user still has to allow
+alerts / lock-screen alerts; the UI warns at schedule time. Scheduled alarms
+are re-armed on boot, app update, clock change and app launch. On a locked
+phone the system full-screen notification opens `WhatsAppLaunchActivity` after
+unlock, then opens the prefilled chat.
 
 ## Diagnostics — Tester
 

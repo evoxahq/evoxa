@@ -96,7 +96,8 @@ server.listen(0, '127.0.0.1', async () => {
           const item = { id: 's' + (schedules.length + 1), number: p.number, name: p.name, message: p.message, at: p.at, autoSend: true };
           calls.schedule.push(item);
           schedules.push(item);
-          return j({ ok: true, id: item.id, at: item.at, exact: true });
+          return j({ ok: true, id: item.id, at: item.at, exact: true,
+            notifications: false, fullScreen: false });
         },
         whatsappSchedules: () => j({ ok: true, schedules: schedules.slice(), now: Date.now() }),
         whatsappCancel: (id) => {
@@ -282,6 +283,9 @@ server.listen(0, '127.0.0.1', async () => {
     scheduledCheck.deltaMin >= 9 && scheduledCheck.deltaMin <= 11 &&
     scheduledCheck.message === 'Hello' &&
     /Scheduled a/.test(scheduledCheck.bot) &&
+    /even if Evoxa is closed/.test(scheduledCheck.bot) &&
+    /Allow notifications/.test(scheduledCheck.bot) &&
+    /full-screen alerts/i.test(scheduledCheck.bot) &&
     /Scheduled WhatsApp messages/.test(listed) &&
     cancelled.cancels.length === 1 &&
     cancelled.schedulesLeft === 0 &&

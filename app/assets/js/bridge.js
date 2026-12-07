@@ -240,6 +240,18 @@
       if (Native) call('whatsappOpenAlarmSettings');
     },
 
+    whatsappOpenNotificationSettings: function () {
+      if (Native) call('whatsappOpenNotificationSettings');
+    },
+
+    whatsappOpenFullScreenSettings: function () {
+      if (Native) call('whatsappOpenFullScreenSettings');
+    },
+
+    whatsappOpenBatterySettings: function () {
+      if (Native) call('whatsappOpenBatterySettings');
+    },
+
     whatsappOpenA11y: function () {
       if (Native) call('whatsappOpenA11y');
       else fire('toast', { text: 'Accessibility auto-send needs the Android build' });

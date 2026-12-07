@@ -3,6 +3,7 @@ package ai.evoxa.app;
 import android.Manifest;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -12,8 +13,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.telephony.TelephonyManager;
@@ -41,6 +44,11 @@ public final class WhatsAppKit {
 
     public static final String ACTION_WA_SEND = "ai.evoxa.app.WA_SEND";
     public static final String ACTION_WA_RESULT = "ai.evoxa.app.WA_RESULT";
+    public static final String ACTION_WA_CANCEL = "ai.evoxa.app.WA_CANCEL";
+
+    /** A schedule that fired while the phone was off/rebooting is still worth
+     *  delivering for this long; older ones become a "missed" notification. */
+    private static final long MISSED_GRACE_MS = 30 * 60 * 1000L;
 
     private static final String PREFS = "evoxa_whatsapp";
     private static final String K_PENDING = "pending";
@@ -273,42 +281,149 @@ public final class WhatsAppKit {
             prefs(ctx).edit().putString("sched_" + id, o.toString())
                     .putStringSet(K_IDS, idsWith(ctx, id)).apply();
 
-            Intent i = new Intent(ctx, WhatsAppSendReceiver.class);
-            i.setAction(ACTION_WA_SEND);
-            i.putExtra("id", id);
-            i.putExtra("number", digits);
-            i.putExtra("name", o.optString("name", ""));
-            i.putExtra("message", o.optString("message", ""));
-            i.putExtra("autoSend", autoSend);
-            int req = id.hashCode() & 0x7fffffff;
-            int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
-            PendingIntent pi = PendingIntent.getBroadcast(ctx, req, i, flags);
-            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
-            if (am == null) return "{\"ok\":false,\"error\":\"no-alarm-service\"}";
-
-            boolean exact = true;
-            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
-                exact = false;
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
-            } else {
-                try {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
-                } catch (SecurityException se) {
-                    exact = false;
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
-                }
-            }
-
+            boolean exact = armAlarm(ctx, o);
             o.put("exact", exact);
             prefs(ctx).edit().putString("sched_" + id, o.toString()).apply();
 
             JSONObject out = new JSONObject(o.toString());
             out.put("ok", true);
+            out.put("exact", exact);
+            out.put("notifications", notificationsEnabled(ctx));
+            out.put("fullScreen", canUseFullScreenIntent(ctx));
             if (!exact) out.put("needsExactPermission", true);
             return out.toString();
         } catch (Exception e) {
             return "{\"ok\":false,\"error\":\"schedule-failed\",\"detail\":" + q(errMsg(e)) + "}";
         }
+    }
+
+    /**
+     * Arms the system alarm for one stored schedule. setAlarmClock() is used
+     * because it is never deferred by Doze and wakes the phone even when Evoxa
+     * has been closed; if exact-alarm access is missing we degrade to an
+     * inexact wake-up instead of failing.
+     */
+    private static boolean armAlarm(Context ctx, JSONObject o) {
+        String id = o.optString("id", "");
+        long at = o.optLong("at", 0L);
+        if (id.isEmpty() || at <= 0L) return false;
+        try {
+            Intent i = new Intent(ctx, WhatsAppSendReceiver.class);
+            i.setAction(ACTION_WA_SEND);
+            i.putExtra("id", id);
+            i.putExtra("number", o.optString("number", ""));
+            i.putExtra("name", o.optString("name", ""));
+            i.putExtra("message", o.optString("message", ""));
+            i.putExtra("autoSend", o.optBoolean("autoSend", true));
+            int req = id.hashCode() & 0x7fffffff;
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, req, i, flags);
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return false;
+
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+                return false;
+            }
+            try {
+                Intent show = new Intent(ctx, MainActivity.class);
+                show.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent showPi = PendingIntent.getActivity(ctx, req + 1, show,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, showPi), pi);
+                return true;
+            } catch (SecurityException se) {
+                try {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+                    return true;
+                } catch (SecurityException se2) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+                    return false;
+                }
+            }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Recreates every future alarm from storage. Called at boot, after an app
+     * update, when the clock changes, when Evoxa starts, and whenever the
+     * schedule list is read. This is what makes schedules survive a reboot or
+     * a force-stop that cleared AlarmManager.
+     */
+    public static void restoreAlarms(Context ctx) {
+        Set<String> ids = new HashSet<>(prefs(ctx).getStringSet(K_IDS, new HashSet<String>()));
+        Set<String> keep = new HashSet<>();
+        long now = System.currentTimeMillis();
+        for (String id : ids) {
+            String raw = prefs(ctx).getString("sched_" + id, "");
+            if (raw == null || raw.isEmpty()) continue;
+            try {
+                JSONObject o = new JSONObject(raw);
+                long at = o.optLong("at", 0L);
+                if (at <= 0L) {
+                    prefs(ctx).edit().remove("sched_" + id).apply();
+                    continue;
+                }
+                if (at > now + 1000L) {
+                    keep.add(id);
+                    armAlarm(ctx, o);
+                } else if (now - at <= MISSED_GRACE_MS) {
+                    fireScheduled(ctx, o);
+                } else {
+                    cancelSchedule(ctx, id);
+                    notifyScheduled(ctx, o, false, "Missed scheduled message");
+                }
+            } catch (Exception ignored) { }
+        }
+        prefs(ctx).edit().putStringSet(K_IDS, keep).apply();
+    }
+
+    /**
+     * Delivers one due schedule. The alarm receiver cannot start a background
+     * activity directly on Android 10+, so with auto-send + an unlocked screen
+     * we try a direct open and always post a notification whose PendingIntent
+     * lets the system launch the chat (the allowed path). A locked phone gets
+     * a full-screen notification that wakes the screen and asks for unlock.
+     */
+    public static void fireScheduled(Context ctx, JSONObject o) {
+        String id = o.optString("id", "");
+        String number = o.optString("number", "");
+        String name = o.optString("name", "");
+        String message = o.optString("message", "");
+        boolean autoSend = o.optBoolean("autoSend", true);
+
+        // Another path (receiver, restore, schedule list) may already have
+        // fired or cancelled this one. At-most-once delivery matters here.
+        if (id.isEmpty() || prefs(ctx).getString("sched_" + id, null) == null) return;
+        cancelSchedule(ctx, id);
+
+        String digits = waDigits(ctx, number);
+        if (digits.length() < 5) {
+            result(ctx, id, "failed", name);
+            return;
+        }
+        if (installedPackage(ctx) == null) {
+            notifyScheduled(ctx, o, false, "WhatsApp not installed");
+            result(ctx, id, "failed", name);
+            return;
+        }
+
+        boolean a11y = autoSend && isAccessibilityEnabled(ctx);
+        boolean locked = isKeyguardLocked(ctx);
+        boolean awake = isInteractive(ctx);
+        if (a11y) armPending(ctx, id, digits, name, message, 10 * 60 * 1000L);
+
+        if (a11y && !locked && awake) {
+            try {
+                Intent chat = chatIntent(ctx, digits, message);
+                if (chat != null) ctx.startActivity(chat);
+            } catch (Exception ignored) { }
+        }
+
+        notifyScheduled(ctx, o, locked || !awake, null);
+        result(ctx, id, (a11y && !locked && awake) ? "opened" : "notified", name);
     }
 
     public static String listSchedules(Context ctx) {
@@ -322,12 +437,23 @@ public final class WhatsAppKit {
             try {
                 JSONObject o = new JSONObject(raw);
                 long at = o.optLong("at", 0L);
-                if (at > 0 && at < now - 86400000L) {
+                if (at <= 0L) {
                     prefs(ctx).edit().remove("sched_" + id).apply();
-                    cancelAlarm(ctx, id);
                     continue;
                 }
+                if (at <= now + 1000L) {
+                    if (now - at <= MISSED_GRACE_MS) {
+                        fireScheduled(ctx, o);
+                    } else {
+                        cancelSchedule(ctx, id);
+                        notifyScheduled(ctx, o, false, "Missed scheduled message");
+                    }
+                    continue;
+                }
+                // Re-arm on every read: cheap, and it restores alarms lost to a
+                // force-stop or an OEM cleanup while Evoxa was closed.
                 keep.add(id);
+                armAlarm(ctx, o);
                 arr.put(o);
             } catch (Exception ignored) { }
         }
@@ -337,6 +463,8 @@ public final class WhatsAppKit {
             out.put("ok", true);
             out.put("schedules", arr);
             out.put("now", now);
+            out.put("notifications", notificationsEnabled(ctx));
+            out.put("fullScreen", canUseFullScreenIntent(ctx));
             return out.toString();
         } catch (Exception e) {
             return "{\"ok\":true,\"schedules\":[]}";
@@ -360,6 +488,7 @@ public final class WhatsAppKit {
         for (String id : ids) {
             ed.remove("sched_" + id);
             cancelAlarm(ctx, id);
+            cancelNotification(ctx, id);
         }
         ed.putStringSet(K_IDS, new HashSet<String>()).apply();
         try {
@@ -401,6 +530,9 @@ public final class WhatsAppKit {
                 exact = am == null || am.canScheduleExactAlarms();
             }
             o.put("exactAlarms", exact);
+            o.put("notifications", notificationsEnabled(ctx));
+            o.put("fullScreen", canUseFullScreenIntent(ctx));
+            o.put("battery", isBatteryUnrestricted(ctx));
             o.put("countryCode", prefs(ctx).getString(K_COUNTRY, ""));
             return o.toString();
         } catch (Exception e) {
@@ -434,6 +566,109 @@ public final class WhatsAppKit {
         }
     }
 
+    /** Notifications are how a scheduled message surfaces when the process is dead. */
+    public static void openNotificationSettings(Context ctx) {
+        try {
+            Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName());
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception e) {
+            openAppDetails(ctx);
+        }
+    }
+
+    /** Android 14+ special access that lets a locked phone show the chat instantly. */
+    public static void openFullScreenSettings(Context ctx) {
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                Intent i = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        Uri.parse("package:" + ctx.getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            } else {
+                openNotificationSettings(ctx);
+            }
+        } catch (Exception e) {
+            openAppDetails(ctx);
+        }
+    }
+
+    /** Stops aggressive OEM battery savers from cancelling alarms after a swipe. */
+    public static void openBatterySettings(Context ctx) {
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + ctx.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception e) {
+            try {
+                Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+            } catch (Exception ignored) {
+                openAppDetails(ctx);
+            }
+        }
+    }
+
+    private static void openAppDetails(Context ctx) {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + ctx.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+        } catch (Exception ignored) { }
+    }
+
+    public static boolean notificationsEnabled(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            return nm == null || nm.areNotificationsEnabled();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    public static boolean canUseFullScreenIntent(Context ctx) {
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                return nm != null && nm.canUseFullScreenIntent();
+            }
+            return true;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    public static boolean isBatteryUnrestricted(Context ctx) {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private static boolean isKeyguardLocked(Context ctx) {
+        try {
+            KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
+            return km != null && km.isKeyguardLocked();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isInteractive(Context ctx) {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     // ------------------------------------------------------- pending auto-send
 
     public static JSONObject pending(Context ctx) {
@@ -462,6 +697,10 @@ public final class WhatsAppKit {
 
     public static void result(Context ctx, String id, String status, String name) {
         try {
+            // Keep the delivery card for opened/notified/timeout/failed: it is
+            // the only way back into the chat when Evoxa is dead. Only a
+            // confirmed send makes the card obsolete.
+            if ("sent".equals(status)) cancelNotification(ctx, id);
             Intent i = new Intent(ACTION_WA_RESULT);
             i.setPackage(ctx.getPackageName());
             i.putExtra("id", id == null ? "" : id);
@@ -471,8 +710,12 @@ public final class WhatsAppKit {
         } catch (Exception ignored) { }
     }
 
-    public static void notifyScheduled(Context ctx, String id, String number,
-                                       String name, String message, boolean opened) {
+    /**
+     * Posts the delivery card. The content/full-screen PendingIntent points at
+     * WhatsAppLaunchActivity, so the launch is performed by the system and is
+     * therefore allowed from the background (and over the lock screen).
+     */
+    public static void notifyScheduled(Context ctx, JSONObject o, boolean urgent, String titleOverride) {
         try {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
@@ -480,46 +723,100 @@ public final class WhatsAppKit {
                 NotificationChannel ch = new NotificationChannel("evoxa_wa", "WhatsApp messages",
                         NotificationManager.IMPORTANCE_HIGH);
                 ch.setDescription("Scheduled WhatsApp messages");
+                ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                 nm.createNotificationChannel(ch);
             }
+            String id = o.optString("id", "");
+            String number = o.optString("number", "");
+            String name = o.optString("name", "");
+            String message = o.optString("message", "");
             String who = name == null || name.isEmpty() ? "contact" : name;
             boolean installed = installedPackage(ctx) != null;
-            Intent open = chatIntent(ctx, number, message);
-            if (open == null) {
-                open = new Intent(ctx, MainActivity.class);
-                open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            }
-            int req = id == null ? 0 : (id.hashCode() & 0x7fffffff);
+
+            Intent open = new Intent(ctx, WhatsAppLaunchActivity.class);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            open.putExtra("id", id);
+            open.putExtra("number", number);
+            open.putExtra("name", name);
+            open.putExtra("message", message);
+            open.putExtra("autoSend", o.optBoolean("autoSend", true));
+            int req = id.isEmpty() ? 0 : (id.hashCode() & 0x7fffffff);
             PendingIntent pi = PendingIntent.getActivity(ctx, req, open,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+            Intent cancel = new Intent(ctx, WhatsAppSendReceiver.class);
+            cancel.setAction(ACTION_WA_CANCEL);
+            cancel.putExtra("id", id);
+            PendingIntent cancelPi = PendingIntent.getBroadcast(ctx, req + 2, cancel,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
             String title;
-            String body;
-            if (!installed) {
+            if (titleOverride != null && !titleOverride.isEmpty()) {
+                title = titleOverride;
+            } else if (!installed) {
                 title = "WhatsApp not installed";
-                body = "Message to " + who + ": " + message;
-            } else if (opened) {
-                title = "WhatsApp message ready";
-                body = "To " + who + ": " + message;
+            } else if (isKeyguardLocked(ctx)) {
+                title = "WhatsApp message to " + who;
             } else {
                 title = "Scheduled message to " + who;
-                body = message + " — tap to open the chat";
             }
-            Notification n = new Notification.Builder(ctx, "evoxa_wa")
+            String body = message.isEmpty() ? "Tap to open the chat" : message;
+            if (!installed) body = "Message to " + who + ": " + message;
+
+            Notification.Builder b = new Notification.Builder(ctx, "evoxa_wa")
                     .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(title)
                     .setContentText(body)
                     .setStyle(new Notification.BigTextStyle().bigText(body))
                     .setCategory(Notification.CATEGORY_MESSAGE)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setPriority(Notification.PRIORITY_MAX)
                     .setAutoCancel(true)
                     .setContentIntent(pi)
-                    .build();
-            nm.notify((int) (System.currentTimeMillis() % 100000), n);
+                    .addAction(new Notification.Action.Builder(
+                            Icon.createWithResource(ctx, R.drawable.ic_notification),
+                            installed ? "Open chat" : "Open Evoxa", pi).build())
+                    .addAction(new Notification.Action.Builder(
+                            Icon.createWithResource(ctx, R.drawable.ic_notification),
+                            "Cancel", cancelPi).build());
+
+            // Only while locked/off does this need to take over the screen; if
+            // the system denies it, the same card stays as a heads-up alert.
+            if (urgent && canUseFullScreenIntent(ctx)) {
+                b.setFullScreenIntent(pi, true);
+            }
+            nm.notify(notifId(id), b.build());
         } catch (Exception ignored) { }
+    }
+
+    public static void cancelNotification(Context ctx, String id) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(notifId(id));
+        } catch (Exception ignored) { }
+    }
+
+    private static int notifId(String id) {
+        int h = id == null ? 0 : id.hashCode();
+        return 0x57410000 | (h & 0xFFFF);
     }
 
     // --------------------------------------------------------------- helpers
 
     public static boolean isAccessibilityEnabled(Context ctx) {
+        // Two independent checks: the secure setting is authoritative even
+        // while the service is still binding, and the manager check confirms
+        // the service is actually live.
+        try {
+            String component = ctx.getPackageName() + "/" + EvoxaA11yService.class.getName();
+            String enabled = Settings.Secure.getString(ctx.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled != null && enabled.toLowerCase(Locale.ROOT)
+                    .contains(component.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        } catch (Exception ignored) { }
         try {
             AccessibilityManager am = (AccessibilityManager)
                     ctx.getSystemService(Context.ACCESSIBILITY_SERVICE);

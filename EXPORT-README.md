@@ -1,7 +1,7 @@
 # Evoxa — complete project export
 
 Exported: 2026-12-07
-Current release: **Evoxa 2.2** (versionCode 13), signed APK `build/Evoxa-2.2.apk`
+Current release: **Evoxa 2.3** (versionCode 14), signed APK `build/Evoxa-2.3.apk`
 
 This archive is a full snapshot of the Evoxa project: Android source, WebView
 UI/assets, build toolchain, tests, docs, signing key, and every release APK.
@@ -16,8 +16,8 @@ evoxa/
 │   ├── assets/              WebView UI: index.html, js/, css/, fonts/
 │   └── src/ai/evoxa/app/    MainActivity.java, EvoxaService.java, ...
 ├── build/                   Built + signed APKs and install page
-│   ├── Evoxa.apk            Current build (2.2)
-│   ├── Evoxa-1.0..2.2.apk   Release history
+│   ├── Evoxa.apk            Current build (2.3)
+│   ├── Evoxa-1.0..2.3.apk   Release history
 │   ├── Evoxa-debug.apk      Debug build with diagnostics enabled
 │   └── install.html         Local download page
 ├── docs/NATIVE_API.md       Native bridge / JS API reference
@@ -34,11 +34,11 @@ evoxa/
 
 ## Release APK
 
-- File: `build/Evoxa-2.2.apk` (178 KB)
+- File: `build/Evoxa-2.3.apk` (182 KB)
 - Package: `ai.evoxa.app`
-- Version: 2.2 (code 13)
+- Version: 2.3 (code 14)
 - Min SDK: 26 (Android 8.0+), target SDK: 34
-- SHA-256: `877a8bda4b5b7a392a9f53663c495993d7508de71ee44d0e462f1bf1f2775b0f`
+- SHA-256: `1f117f4d74d3a8d2fda5fc3c2cf50d10252a3d965477fe3ee44c1d6c535921b4`
 - Signing certificate SHA-256:
   `F3:BF:69:D0:12:6C:A4:91:61:95:9C:A1:8A:18:2F:56:B7:C3:48:1E:B0:BF:73:DF:36:93:30:11:7F:15:6A:97`
 
@@ -88,9 +88,10 @@ if you plan to distribute the app publicly; generate your own and re-sign.
   deterministic fallback.
 - WhatsApp sending uses a deterministic parser + native contact lookup. With
   Accessibility enabled Evoxa taps Send; otherwise it opens a prefilled chat.
-  Scheduled sends use `AlarmManager` and survive app restarts; when
-  Accessibility is off or the phone is locked, a notification opens the
-  prefilled chat instead of auto-sending.
+  Scheduled sends use `setAlarmClock` + `AlarmManager`, survive app death,
+  reboots and app updates, and work offline. They fire with Evoxa closed; when
+  the phone is locked, a full-screen notification wakes the screen, asks for
+  unlock, then opens the chat and sends.
 - Voice uses Android `SpeechRecognizer` + TTS on the main thread. If the
   embedded engine keeps returning no match, Evoxa prefers the Google engine,
   retries with minimal settings, and falls back to the phone voice-input screen
