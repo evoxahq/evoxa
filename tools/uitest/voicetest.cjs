@@ -1,0 +1,137 @@
+/* Voice smoke test: mic tap -> native listening events -> final speech ->
+   assistant reply -> TTS -> hands-free follow-up listen. */
+const http = require('http'), fs = require('fs'), path = require('path');
+const { JSDOM, VirtualConsole } = require('jsdom');
+const ROOT = path.resolve(__dirname, '../../app/assets');
+const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.woff2': 'font/woff2' };
+
+const store = {
+  onboarded: true,
+  settings: {
+    provider: 'auto', keys: {}, models: {}, speak: true, wake: false,
+    voiceLoop: true, sound: false, haptics: false
+  },
+  messages: [], facts: [], notes: [], tasks: []
+};
+
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]);
+  if (p === '/') p = '/index.html';
+  const f = path.join(ROOT, p);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
+  if (p === '/index.html') {
+    let html = fs.readFileSync(f, 'utf8');
+    html = html.replace('<script src="js/bridge.js">',
+      '<script>localStorage.setItem("evoxa.store.v1", ' + JSON.stringify(JSON.stringify(store)) + ');</script>\n<script src="js/bridge.js">');
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(html);
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'text/plain' });
+  fs.createReadStream(f).pipe(res);
+});
+
+server.listen(0, '127.0.0.1', async () => {
+  const errors = [];
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', e => errors.push('jsdom: ' + e.message));
+  vc.on('error', (...a) => errors.push('error: ' + a.join(' ')));
+  const calls = { listen: 0, stop: 0, speak: [], wake: 0 };
+  let winRef = null;
+
+  const dom = await JSDOM.fromURL('http://127.0.0.1:' + server.address().port + '/index.html', {
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(win) {
+      winRef = win;
+      const g = { addColorStop() {} };
+      win.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
+        get: (t, k) => (k === 'createRadialGradient' || k === 'createLinearGradient') ? () => g : () => {}
+      });
+      win.speechSynthesis = { getVoices: () => [], cancel() {}, speak() {} };
+      win.SpeechSynthesisUtterance = function (t) { this.text = t; };
+      win.AudioContext = function () { return { currentTime: 0, state: 'running', destination: {}, resume() {},
+        createOscillator: () => ({ connect() {}, start() {}, stop() {}, frequency: { value: 0, exponentialRampToValueAtTime() {} } }),
+        createGain: () => ({ connect() {}, gain: { value: 0, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} } }) }; };
+      win.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+      win.EvoxaNative = {
+        ping: () => 'pong',
+        listen: () => {
+          calls.listen++;
+          setTimeout(() => win.EvoxaNativeEvent('stt', JSON.stringify({ state: 'listening', wake: false })), 5);
+        },
+        stopListening: () => { calls.stop++; win.EvoxaNativeEvent('stt', JSON.stringify({ state: 'idle' })); },
+        speak: (text) => {
+          calls.speak.push(text);
+          setTimeout(() => win.EvoxaNativeEvent('tts', JSON.stringify({ state: 'queued', chars: text.length })), 5);
+          setTimeout(() => win.EvoxaNativeEvent('tts', JSON.stringify({ state: 'start' })), 15);
+          setTimeout(() => win.EvoxaNativeEvent('tts', JSON.stringify({ state: 'done' })), 70);
+        },
+        stopSpeaking: () => win.EvoxaNativeEvent('tts', JSON.stringify({ state: 'stopped' })),
+        wake: () => { calls.wake++; },
+        pauseWake: () => {},
+        configureTts: () => {},
+        voices: () => '[]',
+        voiceStatus: () => JSON.stringify({ native: true, recognition: true, mic: true, tts: true, speaking: false }),
+        requestMic: () => 'granted',
+        deviceInfo: () => JSON.stringify({ model: 'Test Phone', android: '14', battery: 80, network: 'wifi', volume: 50 }),
+        keepAwake: () => {},
+        vibrate: () => {}
+      };
+    }
+  });
+  const w = dom.window, wait = ms => new Promise(r => setTimeout(r, ms));
+  await wait(2500);
+
+  w.EvoxaBridge.http = function (opts) {
+    if (opts.onLine) {
+      opts.onLine('data: ' + JSON.stringify({ choices: [{ delta: { content: 'Two plus two is four.' } }] }) + '\n\n');
+      opts.onLine('data: [DONE]\n\n');
+    }
+    return Promise.resolve({ status: 200, body: '' });
+  };
+
+  // 1) Tap the mic.
+  w.document.getElementById('btnMic').click();
+  await wait(120);
+  const afterTap = {
+    listenCalls: calls.listen,
+    state: w.document.getElementById('stateText').textContent,
+    live: w.document.getElementById('liveText').textContent,
+    micListening: w.document.getElementById('btnMic').classList.contains('listening')
+  };
+
+  // 2) Live partial transcript should be shown.
+  w.EvoxaNativeEvent('stt', JSON.stringify({ state: 'speech', wake: false }));
+  w.EvoxaNativeEvent('speech', JSON.stringify({ text: 'what is two plus', final: false }));
+  await wait(50);
+  const partial = w.document.getElementById('liveText').textContent;
+
+  // 3) Final transcript sends the turn.
+  w.EvoxaNativeEvent('speech', JSON.stringify({ text: 'What is two plus two?', final: true }));
+  await wait(1500);
+
+  const bot = w.document.querySelector('.msg.bot .bubble');
+  const out = {
+    errors,
+    afterTap,
+    partial,
+    reply: bot ? bot.textContent : '',
+    state: w.document.getElementById('stateText').textContent,
+    speakCalls: calls.speak.length,
+    followUpListenCalls: calls.listen,
+    wakeCalls: calls.wake,
+    listenCountAfterReply: calls.listen
+  };
+
+  // The reply triggers TTS; when it finishes, voiceLoop should listen again.
+  out.ok = !errors.length &&
+    afterTap.listenCalls === 1 &&
+    afterTap.micListening &&
+    /what is two plus/.test(partial) &&
+    /Two plus two is four/.test(out.reply) &&
+    calls.speak.length === 1 &&
+    calls.listen === 2;
+
+  console.log(JSON.stringify(out, null, 2));
+  process.exit(out.ok ? 0 : 1);
+});

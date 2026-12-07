@@ -1,0 +1,77 @@
+const http = require('http'), fs = require('fs'), path = require('path');
+const { JSDOM, VirtualConsole } = require('jsdom');
+const ROOT = path.resolve(__dirname, '../../app/assets');
+const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.woff2': 'font/woff2' };
+
+const store = {
+  onboarded: true,
+  settings: { provider: 'auto', keys: {}, speak: false, wake: false },
+  messages: [], facts: [], notes: [], tasks: []
+};
+
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]);
+  if (p === '/') p = '/index.html';
+  const f = path.join(ROOT, p);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
+  if (p === '/index.html') {
+    let html = fs.readFileSync(f, 'utf8');
+    html = html.replace('<script src="js/bridge.js">',
+      '<script>localStorage.setItem("evoxa.store.v1", ' + JSON.stringify(JSON.stringify(store)) + ');</script>\n<script src="js/bridge.js">');
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(html);
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'text/plain' });
+  fs.createReadStream(f).pipe(res);
+});
+
+server.listen(0, '127.0.0.1', async () => {
+  const errors = [];
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', e => errors.push('jsdom: ' + e.message));
+  vc.on('error', (...a) => errors.push('error: ' + a.join(' ')));
+  const dom = await JSDOM.fromURL('http://127.0.0.1:' + server.address().port + '/index.html', {
+    runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(win) {
+      const g = { addColorStop() {} };
+      win.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, {
+        get: (t, k) => (k === 'createRadialGradient' || k === 'createLinearGradient') ? () => g : () => {}
+      });
+      win.speechSynthesis = { getVoices: () => [{ name: 'Test', lang: 'en-GB' }], cancel() {}, speak() {} };
+      win.SpeechSynthesisUtterance = function (t) { this.text = t; };
+      win.SpeechRecognition = function () { this.start = () => {}; this.stop = () => {}; this.abort = () => {}; };
+      win.webkitSpeechRecognition = win.SpeechRecognition;
+      win.AudioContext = function () { return { currentTime: 0, state: 'running', destination: {}, resume() {},
+        createOscillator: () => ({ connect() {}, start() {}, stop() {}, frequency: { value: 0, exponentialRampToValueAtTime() {} } }),
+        createGain: () => ({ connect() {}, gain: { value: 0, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} } }) }; };
+      win.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+    }
+  });
+  const w = dom.window, wait = ms => new Promise(r => setTimeout(r, ms));
+  await wait(2500);
+
+  const fakeHtml = '<html><script>var x={"videoRenderer":{"videoId":"dQw4w9WgXcQ","title":{"runs":[{"text":"Syahi (Official Video)"}]}}};</script></html>';
+  w.EvoxaBridge.http = () => Promise.resolve({ status: 200, body: fakeHtml, error: null });
+  let played = null;
+  w.EvoxaBridge.playYouTube = function (q, url) {
+    played = { q: q, url: url };
+    return { ok: true, app: 'YouTube', mode: 'app_watch' };
+  };
+
+  w.document.getElementById('input').value = 'open YouTube and play Syahi song';
+  w.document.getElementById('btnSend').click();
+  await wait(1200);
+
+  const bubble = (w.document.querySelector('.msg.bot .bubble') || {}).textContent || '';
+  const out = {
+    errors,
+    played,
+    bubble,
+    tag: (w.document.querySelector('.msg.bot .msg-model') || {}).textContent || ''
+  };
+  console.log(JSON.stringify(out, null, 2));
+  const ok = !errors.length && played && played.q === 'Syahi song' &&
+    /dQw4w9WgXcQ/.test(played.url || '') && /Playing/i.test(bubble);
+  process.exit(ok ? 0 : 1);
+});

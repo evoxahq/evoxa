@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#04060c">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Evoxa — a free, JARVIS-class personal intelligence for Android.">
+  <title>Evoxa</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<div class="fx-layer" aria-hidden="true">
+  <div class="fx-grid"></div>
+  <div class="fx-aurora"></div>
+  <div class="fx-vignette"></div>
+  <div class="fx-scan"></div>
+</div>
+
+<div id="boot" class="boot">
+  <div class="boot-core">
+    <div class="boot-mark"><span></span><i></i></div>
+    <div class="boot-name">EVOXA</div>
+    <div class="boot-tag">ADAPTIVE PERSONAL INTELLIGENCE</div>
+    <div class="boot-log" id="bootLog"></div>
+    <div class="boot-track"><i id="bootBar"></i></div>
+    <div class="boot-foot">FREE STACK · ON-DEVICE CORE · v1.6</div>
+  </div>
+</div>
+
+<div class="shell" id="shell">
+
+  <header class="top">
+    <div class="brand">
+      <span class="brand-mark"><i></i></span>
+      <span class="brand-name">EVOXA</span>
+      <span class="brand-ver">1.6</span>
+    </div>
+    <div class="top-right">
+      <span class="stat" id="netStat"><i></i><b id="netText">LINK</b></span>
+      <span class="clock" id="clock">--:--</span>
+      <button class="icon-btn" id="btnSettings" aria-label="Open settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <circle cx="12" cy="12" r="3.2"/>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.64a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9c.14.37.4.69.74.91.3.2.66.31 1.02.31H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.78z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="layout" id="layout">
+
+    <section class="stage" id="stage" aria-label="Evoxa core">
+      <canvas id="orb"></canvas>
+      <div class="stage-telemetry">
+        <div class="tel-col">
+          <div class="tel-row"><span>CORE</span><b id="telCore">STANDBY</b></div>
+          <div class="tel-row"><span>BRAIN</span><b id="telModel">LOCAL</b></div>
+        </div>
+        <div class="tel-col right">
+          <div class="tel-row"><span>BATT</span><b id="telBatt">--</b></div>
+          <div class="tel-row"><span>RAM</span><b id="telMem">--</b></div>
+        </div>
+      </div>
+      <div class="stage-foot">
+        <div class="state-pill" id="statePill"><i></i><span id="stateText">STANDBY</span></div>
+        <div class="live-line" id="liveText"></div>
+      </div>
+      <span class="corner c-tl"></span><span class="corner c-tr"></span>
+      <span class="corner c-bl"></span><span class="corner c-br"></span>
+    </section>
+
+    <section class="console" id="console">
+      <div class="messages" id="messages" aria-live="polite"></div>
+
+      <div class="welcome" id="welcome">
+        <div class="welcome-kicker"><span></span>NEURAL LINK ESTABLISHED</div>
+        <h1 id="welcomeTitle">Good evening.</h1>
+        <p id="welcomeText">I am Evoxa. Speak, type, or show me something — I can run your phone, search the live web, and remember what matters.</p>
+        <div class="suggest" id="suggest"></div>
+        <button class="setup-nudge" id="setupNudge" hidden>
+          <span class="pulse-dot"></span>
+          <span id="setupText">Connect a free brain to unlock full intelligence</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="typing" id="typing" hidden>
+        <span class="typing-orb"></span>
+        <span id="typingText">thinking</span>
+        <span class="dots"><i></i><i></i><i></i></span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="dock-wrap">
+    <div class="chips" id="quickRow">
+      <button class="chip" data-prompt="Give me a concise briefing for today: the date and time, my battery and storage, my connection, and one useful suggestion.">Brief me</button>
+      <button class="chip" data-prompt="What can you do? Be specific about device control and memory.">Capabilities</button>
+      <button class="chip" data-action="camera">What do you see?</button>
+      <button class="chip" data-prompt="Remember that I prefer concise answers and call me by my name.">Remember me</button>
+    </div>
+
+    <div class="attachment" id="attachment" hidden>
+      <img id="attachImg" alt="Attached view">
+      <div class="attach-meta"><b>Visual input</b><span id="attachName">camera frame</span></div>
+      <button class="icon-btn small" id="attachRemove" aria-label="Remove image">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="input-bar" id="inputBar">
+      <textarea id="input" rows="1" placeholder="Message Evoxa…" autocomplete="off" spellcheck="true"></textarea>
+      <button class="send-btn" id="btnSend" aria-label="Send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12h14M13 5.5l6.5 6.5-6.5 6.5"/></svg>
+      </button>
+    </div>
+
+    <div class="dock" id="dock">
+      <button class="dock-btn" id="btnMode" aria-label="Change mode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.4"/></svg>
+        <small id="modeLabel">AUTO</small>
+      </button>
+      <button class="dock-btn" id="btnCamera" aria-label="Camera">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1.1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .8.4L16.3 6h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.3" r="3.4"/></svg>
+      </button>
+      <button class="mic" id="btnMic" aria-label="Talk to Evoxa">
+        <span class="mic-halo"></span>
+        <span class="mic-halo second"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>
+      </button>
+      <button class="dock-btn" id="btnKeyboard" aria-label="Type a message">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 13.5h.01M10 13.5h.01M13 13.5h.01M16 13.5h.01M8 16.5h8"/></svg>
+      </button>
+      <button class="dock-btn" id="btnMemory" aria-label="Memory">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5a3 3 0 0 0-3 3v.2a3.2 3.2 0 0 0-1.1 6.1A3.4 3.4 0 0 0 8 19.5h1M15 4.5a3 3 0 0 1 3 3v.2a3.2 3.2 0 0 1 1.1 6.1A3.4 3.4 0 0 1 16 19.5h-1"/><path d="M9 4.5v15M15 4.5v15M9 9h2M13 9h2M9 14h2M13 14h2"/></svg>
+      </button>
+    </div>
+    <div class="dock-hint" id="dockHint">Tap to speak · hold for wake word</div>
+  </footer>
+</div>
+
+<!-- camera -->
+<div class="camera" id="camera" hidden>
+  <video id="camVideo" autoplay playsinline muted></video>
+  <div class="cam-top">
+    <button class="icon-btn glass" id="camClose" aria-label="Close camera">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <span class="cam-title">VISUAL INPUT</span>
+    <button class="icon-btn glass" id="camTorch" aria-label="Toggle torch">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6l1 6H8z"/><path d="M8 8h8v3a4 4 0 0 1-4 4 4 4 0 0 1-4-4zM12 15v7"/></svg>
+    </button>
+  </div>
+  <div class="cam-reticle"><span></span><span></span><span></span><span></span></div>
+  <div class="cam-bottom">
+    <button class="icon-btn glass" id="camFlip" aria-label="Switch camera">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 13a8 8 0 0 0 14.9 3"/><path d="M5 4v4h4M19 20v-4h-4"/></svg>
+    </button>
+    <button class="shutter" id="camShoot" aria-label="Capture"></button>
+    <span class="cam-side"></span>
+  </div>
+  <div class="cam-hint" id="camHint">Frame it. I'll take a look.</div>
+</div>
+
+<!-- settings -->
+<div class="backdrop" id="backdrop" hidden></div>
+<section class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet-grip"></div>
+  <header class="sheet-head">
+    <div>
+      <div class="sheet-kicker">CONFIGURATION</div>
+      <h2 id="sheetTitle">Evoxa Control</h2>
+    </div>
+    <button class="icon-btn glass" id="sheetClose" aria-label="Close settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button class="tab-btn active" data-tab="brain">Brain</button>
+    <button class="tab-btn" data-tab="voice">Voice</button>
+    <button class="tab-btn" data-tab="memory">Memory</button>
+    <button class="tab-btn" data-tab="system">System</button>
+  </nav>
+  <div class="sheet-body" id="sheetBody">
+
+    <div class="panel active" data-panel="brain">
+      <div class="panel-intro">
+        <h3>Free intelligence</h3>
+        <p>Evoxa works immediately with its built-in brain — no key needed. Add one or more free keys for faster replies and vision; it routes automatically and falls back when a provider is busy.</p>
+      </div>
+      <label class="row-field">
+        <span>Routing</span>
+        <select id="routing"><option value="auto">Auto · smart fallback</option></select>
+      </label>
+      <div id="providerList" class="providers"></div>
+      <div class="duo">
+        <label class="row-field"><span>Creativity</span><input type="range" id="temperature" min="0" max="1.2" step="0.05"><b id="tempVal">0.75</b></label>
+        <label class="row-field"><span>Max reply</span><input type="range" id="maxTokens" min="256" max="4096" step="128"><b id="tokensVal">1600</b></label>
+      </div>
+      <div class="callout">
+        <b>100% free, no subscription.</b> The built-in brain is keyless and rate-limited (about one reply every 45 seconds). Gemini, Groq, Cerebras, OpenRouter and Mistral have free tiers for instant, unrestricted replies. Keys stay on this device.
+      </div>
+    </div>
+
+    <div class="panel" data-panel="voice">
+      <div class="toggle-row">
+        <div><b>Speak replies</b><span>Evoxa talks back using the on-device voice engine</span></div>
+        <button class="switch" id="swSpeak" role="switch" aria-checked="true"><i></i></button>
+      </div>
+      <div class="toggle-row">
+        <div><b>Wake word</b><span>Say “Evoxa” while the app is open to summon it hands-free</span></div>
+        <button class="switch" id="swWake" role="switch" aria-checked="false"><i></i></button>
+      </div>
+      <div class="toggle-row">
+        <div><b>Hands-free follow-up</b><span>After a spoken answer, listen again automatically so you can keep talking</span></div>
+        <button class="switch" id="swVoiceLoop" role="switch" aria-checked="false"><i></i></button>
+      </div>
+      <label class="row-field"><span>Voice</span><select id="voiceSelect"><option value="">System default</option></select></label>
+      <label class="row-field"><span>Rate</span><input type="range" id="voiceRate" min="0.6" max="1.5" step="0.02"><b id="rateVal">0.98</b></label>
+      <label class="row-field"><span>Pitch</span><input type="range" id="voicePitch" min="0.6" max="1.4" step="0.02"><b id="pitchVal">0.95</b></label>
+      <div class="callout" id="voiceStatus">Checking microphone and voice engine…</div>
+      <button class="btn ghost" id="btnTestVoice">Test voice</button>
+      <button class="btn ghost" id="btnTestMic">Test microphone</button>
+      <div class="callout">Speech recognition uses your phone's built-in engine. When wake word is armed, a quiet foreground service keeps it listening even while Evoxa is in the background; it pauses while Evoxa speaks. Tap the mic to talk, tap again to stop.</div>
+    </div>
+
+    <div class="panel" data-panel="memory">
+      <label class="row-field"><span>Your name</span><input id="userName" type="text" placeholder="What should I call you?" autocomplete="off"></label>
+      <div class="section-head"><h3>Long-term facts</h3><span id="factCount">0</span></div>
+      <div class="list" id="factList"></div>
+      <form class="inline-add" id="factForm">
+        <input id="factInput" type="text" placeholder="Add a fact about you…" autocomplete="off">
+        <button class="btn small solid" type="submit">Add</button>
+      </form>
+      <div class="section-head"><h3>Notes</h3><span id="noteCount">0</span></div>
+      <div class="list" id="noteList"></div>
+      <div class="section-head"><h3>Tasks</h3><span id="taskCount">0</span></div>
+      <div class="list" id="taskList"></div>
+      <div class="duo">
+        <button class="btn ghost" id="btnExport">Copy backup</button>
+        <button class="btn ghost" id="btnImport">Restore from clipboard</button>
+      </div>
+      <button class="btn danger" id="btnClearHistory">Clear conversation</button>
+      <div class="callout">Memory lives on this device in local storage. Nothing is uploaded anywhere except the messages you send to your chosen AI provider.</div>
+    </div>
+
+    <div class="panel" data-panel="system">
+      <div class="section-head"><h3>Interface</h3></div>
+      <div class="accent-row" id="accentRow">
+        <button class="swatch" data-accent="cyan" style="--sw:#22d3ee" aria-label="Cyan"></button>
+        <button class="swatch" data-accent="violet" style="--sw:#a78bfa" aria-label="Violet"></button>
+        <button class="swatch" data-accent="emerald" style="--sw:#34d399" aria-label="Emerald"></button>
+        <button class="swatch" data-accent="amber" style="--sw:#fbbf24" aria-label="Amber"></button>
+        <button class="swatch" data-accent="rose" style="--sw:#fb7185" aria-label="Rose"></button>
+      </div>
+      <div class="toggle-row">
+        <div><b>Haptic feedback</b><span>Subtle vibration on actions</span></div>
+        <button class="switch" id="swHaptics" role="switch" aria-checked="true"><i></i></button>
+      </div>
+      <div class="toggle-row">
+        <div><b>Interface sounds</b><span>Soft sci-fi blips</span></div>
+        <button class="switch" id="swSound" role="switch" aria-checked="true"><i></i></button>
+      </div>
+      <div class="section-head"><h3>Device</h3><span id="deviceModel">--</span></div>
+      <div class="device-grid" id="deviceGrid"></div>
+      <button class="btn ghost" id="btnPermissions">Open app permissions</button>
+      <button class="btn ghost" id="btnA11y">YouTube ad-skip (accessibility)</button>
+      <div class="callout">Optional: enable Evoxa in Accessibility to auto-tap YouTube's “Skip ad” button, even while Evoxa is in the background. It only watches YouTube.</div>
+      <div class="section-head"><h3>About</h3></div>
+      <div class="about">
+        <div class="about-mark">E</div>
+        <div><b>Evoxa 1.6</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, and a built-in free brain — no key required. No subscription. No tracking.</p></div>
+      </div>
+      <button class="btn ghost" id="btnOnboard">Re-run setup</button>
+    </div>
+  </div>
+</section>
+
+<!-- onboarding -->
+<div class="onboard" id="onboard" hidden>
+  <div class="onboard-card">
+    <div class="onboard-top">
+      <span class="onboard-mark"><i></i></span>
+      <div class="onboard-kicker">FIRST BOOT</div>
+      <h1>Meet Evoxa.</h1>
+      <p>A personal intelligence that runs your phone, remembers you, and thinks with free AI models. No subscription, ever.</p>
+    </div>
+    <div class="onboard-steps">
+      <label class="field">
+        <span>What should I call you?</span>
+        <input id="onbName" type="text" placeholder="Your name" autocomplete="off">
+      </label>
+      <div class="field">
+        <span>Choose a free brain</span>
+        <div class="onb-providers" id="onbProviders"></div>
+      </div>
+      <label class="field" id="onbKeyField">
+        <span>Paste your API key <a id="onbKeyLink" href="#" target="_blank" rel="noopener">get one free</a></span>
+        <input id="onbKey" type="password" placeholder="API key (stored only on this phone)" autocomplete="off">
+      </label>
+      <div class="onb-note" id="onbNote">Free tiers are generous. You can add more keys later in settings.</div>
+    </div>
+    <button class="btn solid wide" id="onbStart">Enter Evoxa</button>
+    <button class="btn text" id="onbSkip">Skip — use built-in brain</button>
+    <div class="onb-legal">Voice, camera and notifications are processed on-device. Messages go to the brain you pick — the built-in free brain sends them to Pollinations.</div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+<div class="modal" id="modal" hidden><div class="modal-card" id="modalCard"></div></div>
+
+<script src="js/bridge.js"></script>
+<script src="js/markdown.js"></script>
+<script src="js/orb.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

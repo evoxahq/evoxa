@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Evoxa</string>
+    <string name="app_tagline">Your intelligence, amplified.</string>
+    <string name="a11y_description">Lets Evoxa tap the YouTube “Skip ad” button for you. It only watches YouTube and never reads or sends screen content anywhere.</string>
+
+    <!-- On-device model: download flow (copy: Writer) -->
+    <string name="model_download_idle">Download the on-device AI model (1.12 GB). Wi-Fi recommended. You can use Evoxa while it downloads.</string>
+    <string name="model_download_progress_title">Downloading… %1$d%%</string>
+    <string name="model_download_progress_detail">%1$s of %2$s</string>
+    <string name="model_download_offline">Download paused — no connection. It resumes when you\'re back online.</string>
+    <string name="model_download_verifying">Checking the file…</string>
+    <string name="model_download_checksum_fail">This download is damaged. Delete it and try again — nothing was loaded.</string>
+    <string name="model_download_storage_full">Not enough storage. The model needs 1.12 GB free. Free up space, then retry.</string>
+    <string name="model_download_ready">Model ready. Evoxa now runs on your phone.</string>
+    <string name="model_download_cancelled">Download stopped. You can resume any time.</string>
+
+    <!-- Home banner (one line each) -->
+    <string name="banner_model_missing">On-device model not downloaded → Set up</string>
+    <string name="banner_model_corrupt">Model file is damaged → Fix</string>
+    <string name="banner_cloud_offline">Cloud mode is offline. On-device still works.</string>
+    <string name="banner_no_model_no_connection">No connection and no on-device model. Actions still work.</string>
+
+    <!-- Action results -->
+    <string name="action_alarm_set">Alarm set for %1$s.</string>
+    <string name="action_timer_started">Timer started — %1$s.</string>
+    <string name="action_note_saved">Note saved.</string>
+    <string name="action_opening_app">Opening %1$s.</string>
+    <string name="action_app_not_found">I couldn\'t find an app called \"%1$s\".</string>
+    <string name="action_bad_time">I didn\'t catch a valid time. Try \"7:30 PM\".</string>
+    <string name="action_timer_too_short">Timers need at least 1 second.</string>
+    <string name="action_web_needs_internet">Web search needs internet. Everything else still works offline.</string>
+
+    <!-- RAM gate -->
+    <string name="ram_gate_title">This phone doesn\'t have enough memory to run the on-device model.</string>
+    <string name="ram_gate_body">You can still use cloud mode if you add your own key, or keep using actions offline.</string>
+
+    <!-- Diagnostics (debug builds only) -->
+    <string name="diag_forced_state">Diagnostics: model state forced to %1$s</string>
+</resources>

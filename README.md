@@ -1,0 +1,224 @@
+# Evoxa
+
+**A JARVIS-class personal AI for Android — free models, on-device voice, real device control.**
+
+Evoxa is a native Android app with a custom HUD-style interface. It talks, listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
+
+- **No subscription. No account. No tracking.**
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (141 KB, signed, Android 8.0+)
+- **Release copy:** [`build/Evoxa-1.6.apk`](build/Evoxa-1.6.apk)
+
+---
+
+## Backup and handoff
+
+Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evoxa) (private). If a session or model hits its limit mid-task, the next one can clone the repo, read [`HANDOFF.md`](HANDOFF.md), and continue.
+
+- `tools/sync.sh "what changed"` — commit, pull, and push.
+- `git pull` — pick up work done from another machine or model.
+- `tools/fetch-tools.sh` — restore the Android build toolchain after a fresh clone.
+
+---
+
+## Install
+
+1. Copy `Evoxa.apk` to your phone (USB, cloud drive, or `adb install -r build/Evoxa.apk`).
+2. Tap the APK and allow **Install unknown apps** for the app you opened it from.
+3. Open Evoxa. Grant **Microphone**, **Camera**, and **Notifications** when asked.
+4. On the welcome screen, choose **Built-in** to start with no API key, or paste a free provider key for faster replies.
+
+> The APK is signed with the project's self-signed release key. Android will warn about an unknown developer — that is expected for a sideloaded app.
+
+### Verify the download
+
+```
+sha256  c38a8d179e694c506dca7d58e5186e9c6851aa94d4859e755f1d9deaf7ceb71e
+```
+
+APK signing certificate SHA-256:
+`F3:BF:69:D0:12:6C:A4:91:61:95:9C:A1:8A:18:2F:56:B7:C3:48:1E:B0:BF:73:DF:36:93:30:11:7F:15:6A:97`
+
+---
+
+## Free brains (optional keys)
+
+Evoxa works with **no key at all** through a built-in free brain, but a free key unlocks faster replies, vision, coding, and live web answers.
+
+| Provider | Free key | Best for |
+|---|---|---|
+| **Built-in (Evoxa Free)** | **None** | Instant setup; text-only; about 1 reply/45 s, 100/day |
+| **Google Gemini** | https://aistudio.google.com/app/apikey | Best all-round + vision + 1,500 req/day |
+| **Groq** | https://console.groq.com/keys | Fastest responses (GPT-OSS 120B / 20B) |
+| **Cerebras** | https://cloud.cerebras.ai | Ultra-low latency |
+| **OpenRouter** | https://openrouter.ai/keys | Many free models with one key |
+| **Mistral** | https://console.mistral.ai/api-keys | Free experiment tier |
+
+Keys are stored only in the app's local WebView storage on your phone and sent directly to the provider you choose. There is no Evoxa server.
+
+**Recommended setup:** start with the built-in brain, then add **Gemini** and **Groq** when you want speed and vision. Evoxa auto-falls back across providers when one is rate-limited or down. The built-in brain sends prompts to Pollinations; keys and prompts are never sent through an Evoxa server.
+
+---
+
+## What it can do
+
+### Talk and listen
+- Streaming chat with a live "reactor" orb that responds to your voice level.
+- Native Android **text-to-speech** (choose any installed voice, rate, pitch).
+- Native **speech recognition** with live partial results and automatic retry after transient errors.
+- **Tap the mic to talk.** Tap again to stop. Tapping while Evoxa is speaking interrupts it and starts listening.
+- **Microphone permission:** tapping the mic requests access and starts listening automatically once allowed.
+- **Hands-free follow-up:** optional Voice setting that listens again after a spoken answer, so you can keep the conversation going. Says “Go ahead…” and stops after six turns or silence.
+- **Wake word:** long-press the mic button to arm it, then say **"Evoxa"** + your command. Long-press again to disable.
+- **Voice diagnostics:** the Voice panel reports microphone/speech-engine status and includes **Test microphone** and **Test voice**.
+- **Background wake:** when armed, a low-priority foreground service keeps listening while Evoxa is backgrounded or the screen is off. A persistent notification shows when it is active.
+
+### Control the phone
+Ask naturally — the model emits a tool call and the native layer performs it:
+
+- Open any installed app: *"Open YouTube"*, *"Launch WhatsApp"*
+- **Play a specific YouTube video:** *"Open YouTube and play Syahi"* resolves the song and opens the video directly with autoplay
+- **Skip YouTube ads:** optional accessibility helper taps the visible “Skip ad” button, even while Evoxa is in the background
+- Spotify search/play and Google Maps navigation
+- Open links, dial numbers, compose SMS
+- Set system alarms and timers
+- Schedule notifications and reminders
+- Flashlight on/off, media play/pause/next, volume control
+- Read battery, storage, RAM, network, screen and volume telemetry
+- Copy to clipboard, open the share sheet, vibrate
+- Open Android settings pages
+- Live web search / weather through DuckDuckGo Lite, Wikipedia and wttr.in
+
+### See
+- Point the camera, capture a frame, and ask about it.
+- Requires a vision-capable route: **Gemini** (default) or a vision model on Groq/OpenRouter.
+
+### Remember
+- Long-term facts stored on-device and injected into every system prompt.
+- Notes and tasks with a memory panel.
+- Conversation history, export/import backup via clipboard.
+- Everything lives in local storage; clearing app data erases it.
+
+### Work modes
+- **AUTO** — balanced and proactive.
+- **DEEP** — structured, thorough reasoning and complete code.
+- **BRIEF** — answers under 120 words unless asked for depth.
+
+### Built-in and offline brains
+Out of the box, the keyless built-in brain handles open conversation, with a rate limit. If the network is also unavailable, the deterministic offline brain still handles:
+- Time, date, and math
+- Device status and battery
+- Notes, tasks, memory
+- Timers, alarms, and reminders
+- Opening apps and basic device actions
+
+---
+
+## Architecture
+
+```
+app/
+  AndroidManifest.xml
+  src/ai/evoxa/app/
+    MainActivity.java      WebView shell, TTS, continuous STT, intents,
+                           alarms/reminders, streaming HTTP, JS bridge
+    ReminderReceiver.java   Notification receiver for reminders
+    EvoxaService.java       Foreground service for background wake word
+    EvoxaA11yService.java   Optional YouTube skip-ad accessibility helper
+  res/                      Adaptive launcher icon, theme, strings
+  assets/
+    index.html              HUD layout
+    css/app.css             Full visual system, responsive phone layout
+    js/bridge.js            Native <-> web bridge + browser fallback
+    js/markdown.js          Tiny safe Markdown renderer
+    js/orb.js               Canvas voice reactor
+    js/ai.js                Provider routing, SSE streaming, tool protocol,
+                            web search, offline brain
+    js/app.js               App state, voice, memory, settings, camera, UI
+    fonts/                  Bundled Orbitron + Space Grotesk
+tools/
+  build.sh                  aapt2 -> javac -> d8 -> zip -> zipalign -> apksigner
+  zipalign.py               4-byte alignment without Android build tools
+  android.jar, r8.jar       Build dependencies
+  uitest/                   jsdom smoke tests (boot, offline reply, tool calls)
+```
+
+**Design choices**
+
+- One `Activity` + `WebView` keeps the APK tiny and the UI fast to iterate.
+- The UI is served from `https://evoxa.local` through `shouldInterceptRequest`, so it is a secure origin (camera/mic APIs work) with no local web server.
+- Network calls go through the native bridge (`HttpURLConnection`), which avoids WebView CORS restrictions and supports SSE line streaming.
+- Tool protocol is plain text — `<tool name="...">{json}</tool>` — so it works with any chat model, including small free ones.
+- No AndroidX, no Gradle, no third-party runtime dependencies.
+
+---
+
+## Build from source
+
+Requirements: JDK 17, `aapt2`, `apksigner`, `zip`, `python3`, and the bundled `tools/android.jar` + `tools/r8.jar`.
+
+```bash
+cd evoxa
+./tools/build.sh
+# -> build/Evoxa.apk
+```
+
+The script compiles resources, links assets, compiles Java, dexes with D8, packages, aligns, and signs with `evoxa.keystore` (created on first build; password `evoxa-release`).
+
+### Tests
+
+```bash
+cd tools/uitest
+node run.cjs        # boot, onboarding, offline reply
+node tooltest.cjs   # full tool-call round trip (note -> result -> answer)
+node actiontest.cjs # "open YouTube and play Syahi" resolves a video URL
+node voicetest.cjs  # mic tap, partials, reply, TTS, hands-free follow-up
+node braintest.cjs  # keyless built-in provider + Groq reasoning request
+```
+
+All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice test drives native STT/TTS events end to end.
+
+---
+
+## Permissions and why
+
+| Permission | Purpose |
+|---|---|
+| `INTERNET` | Talk to free AI providers and fetch live web results |
+| `RECORD_AUDIO` | Voice input and wake word |
+| `CAMERA` | Vision and in-app camera preview |
+| `POST_NOTIFICATIONS` | Reminders and alerts |
+| `VIBRATE` | Haptic feedback |
+| `SET_ALARM` | Create system alarms/timers |
+| `MODIFY_AUDIO_SETTINGS` | Volume and media control |
+| `QUERY_ALL_PACKAGES` | Find and launch installed apps by name |
+| `WAKE_LOCK` | Keep the session alive during actions |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MICROPHONE` | Keep wake-word listening alive in the background |
+| `BIND_ACCESSIBILITY_SERVICE` (optional, user-enabled) | Tap YouTube's “Skip ad” button; only watches YouTube |
+
+No contacts, SMS-reading, location, or background location access is requested. SMS opens the composer only; Evoxa never sends silently.
+
+---
+
+## Known limitations
+
+- **Voice input** uses Android's `SpeechRecognizer` engine. If tapping the mic does nothing, open **Voice** in settings and check the status line: install/enable the Google app or Speech Services, and allow microphone permission. The app now creates the recognizer on the UI thread, requests permission on first tap, retries busy/network errors, and reports specific failures instead of failing silently.
+- **Wake word** uses `SpeechRecognizer` in continuous restart mode. Battery use is noticeable; arm it when you need it. Recognition quality depends on the speech service installed on the phone.
+- **Built-in brain** is free and keyless but rate-limited to roughly one reply every 45 seconds and 100 replies/day per network. Add a free provider key for instant replies. It is text-only, so vision needs Gemini or an OpenRouter vision model.
+- **Vision** needs a vision-capable route (Gemini by default). A Groq-only setup with the default text model will decline image questions.
+- **Free tiers** have rate limits and can change. Evoxa falls back automatically, but all providers can be exhausted at once.
+- **Offline mode** is rule-based, not a local LLM — capable but not a full conversational model.
+- **No cloud sync.** Backups are manual (clipboard export/import).
+- Tested via jsdom and static verification; it has not been run on a physical Android device in this environment.
+
+---
+
+## Privacy
+
+- API keys never leave your device except in requests to the provider you selected.
+- Chat history, memory, notes, and tasks are stored in the WebView's local storage.
+- There is no analytics, telemetry, account system, or Evoxa backend.
+- Clearing Evoxa's app data removes everything.
+
+---
+
+Built for Android 8.0+ (API 26), targeting Android 14 (API 34).

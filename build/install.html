@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#04060c">
+<title>Install Evoxa</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100dvh; display: grid; place-items: center;
+    background: radial-gradient(1200px 600px at 50% -10%, #0b2b38 0%, #04060c 60%);
+    color: #e6f7fb; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 24px;
+  }
+  .card {
+    width: min(440px, 100%); padding: 32px 26px; border-radius: 24px;
+    background: rgba(8, 18, 26, .82); border: 1px solid rgba(34, 211, 238, .22);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .04);
+    backdrop-filter: blur(14px); text-align: center;
+  }
+  .mark {
+    width: 84px; height: 84px; margin: 0 auto 20px; border-radius: 50%;
+    display: grid; place-items: center; border: 1.5px solid rgba(34, 211, 238, .55);
+    box-shadow: 0 0 40px rgba(34, 211, 238, .25), inset 0 0 22px rgba(34, 211, 238, .14);
+  }
+  .mark i {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #ecfeff, #22d3ee 55%, #0e7490);
+    box-shadow: 0 0 26px rgba(34, 211, 238, .9);
+  }
+  h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: .16em; }
+  .sub { margin: 0 0 26px; color: #7fa6b3; font-size: 13px; letter-spacing: .06em; }
+  a.dl {
+    display: block; padding: 16px 18px; border-radius: 14px; text-decoration: none;
+    background: linear-gradient(180deg, #2ee7ff, #0bb6d6); color: #03222b;
+    font-weight: 800; font-size: 17px; letter-spacing: .02em;
+    box-shadow: 0 12px 34px rgba(34, 211, 238, .32);
+  }
+  a.dl:active { transform: translateY(1px); }
+  .meta { margin-top: 16px; color: #8fb3bf; font-size: 12px; line-height: 1.7; }
+  .steps { margin: 22px 0 0; padding: 18px; text-align: left; border-radius: 14px;
+    background: rgba(34, 211, 238, .06); border: 1px solid rgba(34, 211, 238, .14); }
+  .steps b { display: block; margin-bottom: 8px; color: #c9f3fb; font-size: 12px; letter-spacing: .12em; }
+  .steps ol { margin: 0; padding-left: 20px; color: #9ec4cf; font-size: 13px; line-height: 1.8; }
+  code { color: #67e8f9; word-break: break-all; }
+  .steps a { color: #67e8f9; text-decoration: none; border-bottom: 1px dotted #2f5f6b; }
+  .foot { margin-top: 22px; color: #5f7f8a; font-size: 11px; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="mark"><i></i></div>
+    <h1>EVOXA</h1>
+    <p class="sub">PERSONAL INTELLIGENCE · FREE STACK</p>
+
+    <a class="dl" href="Evoxa-1.6.apk" download>Download Evoxa 1.6 APK</a>
+    <div class="meta">141 KB · Android 8.0+ · signed · version 1.6 (code 7)</div>
+
+    <div class="steps">
+      <b>WHAT'S NEW IN 1.6</b>
+      <ol>
+        <li><b>Voice input actually works.</b> Fixed the Android speech recognizer being created off the UI thread, which made the mic button appear to do nothing.</li>
+        <li><b>Mic permission flow.</b> Tapping the mic now asks for microphone access and starts listening automatically after you allow it.</li>
+        <li><b>Live voice feedback.</b> See partial words as you speak, with clearer retry messages for silence, network and busy-engine errors.</li>
+        <li><b>Hands-free follow-up.</b> New Voice setting: after Evoxa answers a spoken question, it listens again so you can keep talking.</li>
+        <li><b>Tap-to-interrupt.</b> Tap the mic while Evoxa is speaking to stop the voice and start listening immediately.</li>
+        <li><b>Voice diagnostics.</b> The Voice panel shows microphone/speech-engine status and has a Test microphone button.</li>
+        <li><b>No key needed.</b> The built-in free brain from 1.5 is included, with fresh free-model lists and the Groq fix.</li>
+      </ol>
+    </div>
+
+    <div class="steps">
+      <b>INSTALL</b>
+      <ol>
+        <li>Tap the download button above.</li>
+        <li>When Chrome warns, choose <b>Download anyway</b>.</li>
+        <li>Open the download and allow <b>Install unknown apps</b>.</li>
+        <li>Launch Evoxa. Tap the mic and allow microphone access. The built-in brain works with no key; add a free key later for faster replies.</li>
+      </ol>
+    </div>
+
+    <div class="steps">
+      <b>PROJECT EXPORT</b>
+      <ol>
+        <li><a href="Evoxa-source-v1.6.zip" download>Source + all APKs (1.3 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
+        <li><a href="Evoxa-full-project-v1.6.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
+      </ol>
+    </div>
+
+    <div class="foot">
+      SHA-256<br><code>c38a8d179e694c506dca7d58e5186e9c6851aa94d4859e755f1d9deaf7ceb71e</code>
+    </div>
+  </main>
+</body>
+</html>

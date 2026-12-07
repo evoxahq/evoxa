@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- outer ring -->
+    <path
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="2.2"
+        android:strokeAlpha="0.85"
+        android:fillColor="#00000000"
+        android:pathData="M54,54m-31,0a31,31 0 1,1 62,0a31,31 0 1,1 -62,0" />
+    <!-- segmented ring -->
+    <path
+        android:strokeColor="#67E8F9"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M31.5,43.5 A26,26 0 0,1 43.5,31.5" />
+    <path
+        android:strokeColor="#67E8F9"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M64.5,31.5 A26,26 0 0,1 76.5,43.5" />
+    <path
+        android:strokeColor="#67E8F9"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M76.5,64.5 A26,26 0 0,1 64.5,76.5" />
+    <path
+        android:strokeColor="#67E8F9"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M43.5,76.5 A26,26 0 0,1 31.5,64.5" />
+    <!-- core glow -->
+    <path
+        android:fillColor="#0E7490"
+        android:fillAlpha="0.55"
+        android:pathData="M54,54m-15,0a15,15 0 1,1 30,0a15,15 0 1,1 -30,0" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M54,54m-9,0a9,9 0 1,1 18,0a9,9 0 1,1 -18,0" />
+    <path
+        android:fillColor="#ECFEFF"
+        android:pathData="M54,54m-4.4,0a4.4,4.4 0 1,1 8.8,0a4.4,4.4 0 1,1 -8.8,0" />
+</vector>

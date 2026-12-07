@@ -1,0 +1,90 @@
+# Evoxa — complete project export
+
+Exported: 2026-12-07
+Current release: **Evoxa 1.6** (versionCode 7), signed APK `build/Evoxa-1.6.apk`
+
+This archive is a full snapshot of the Evoxa project: Android source, WebView
+UI/assets, build toolchain, tests, docs, signing key, and every release APK.
+
+## Contents
+
+```
+evoxa/
+├── app/                     Android source, resources, assets (HTML/CSS/JS)
+│   ├── AndroidManifest.xml
+│   ├── res/
+│   ├── assets/              WebView UI: index.html, js/, css/, fonts/
+│   └── src/ai/evoxa/app/    MainActivity.java, EvoxaService.java, ...
+├── build/                   Built + signed APKs and install page
+│   ├── Evoxa.apk            Current build (1.6)
+│   ├── Evoxa-1.0..1.6.apk   Release history
+│   ├── Evoxa-debug.apk      Debug build with diagnostics enabled
+│   └── install.html         Local download page
+├── docs/NATIVE_API.md       Native bridge / JS API reference
+├── tools/
+│   ├── build.sh             Full compile → dex → package → sign pipeline
+│   ├── zipalign.py          Pure-Python zipalign
+│   ├── android.jar          Android API 34 stubs
+│   ├── r8.jar               R8/D8 dexer
+│   ├── platform-34.zip      Android platform package
+│   └── uitest/              jsdom UI/regression tests
+├── evoxa.keystore           Release signing key
+└── README.md                Project documentation
+```
+
+## Release APK
+
+- File: `build/Evoxa-1.6.apk` (141 KB)
+- Package: `ai.evoxa.app`
+- Version: 1.6 (code 7)
+- Min SDK: 26 (Android 8.0+), target SDK: 34
+- SHA-256: `c38a8d179e694c506dca7d58e5186e9c6851aa94d4859e755f1d9deaf7ceb71e`
+- Signing certificate SHA-256:
+  `F3:BF:69:D0:12:6C:A4:91:61:95:9C:A1:8A:18:2F:56:B7:C3:48:1E:B0:BF:73:DF:36:93:30:11:7F:15:6A:97`
+
+Every APK's SHA-256 is listed in `SHA256SUMS.txt`.
+
+## Build
+
+Requirements (the ones used here): JDK 17, `aapt2`, `apksigner`, `zip`,
+Python 3, bash. The Android SDK jars are bundled in `tools/`, so no SDK
+install is needed.
+
+```sh
+cd evoxa
+./tools/build.sh            # release → build/Evoxa.apk
+./tools/build.sh --debug    # debug   → build/Evoxa-debug.apk
+```
+
+Bump the version in `tools/build.sh` (`--version-code` / `--version-name`)
+and update `build/install.html` + `README.md` for each release.
+
+## Tests
+
+```sh
+cd tools/uitest
+node run.cjs         # app boot + core UI
+node tooltest.cjs    # tool-call parsing
+node actiontest.cjs  # "open YouTube and play …" action resolution
+node braintest.cjs   # provider routing / fallbacks
+node voicetest.cjs   # mic tap → partials → reply → TTS → follow-up listen
+```
+
+`node_modules` is included, so the tests run offline.
+
+## Signing key
+
+`evoxa.keystore` (alias `evoxa`) signs every release so updates install over
+older versions. Store password and key password are both `evoxa-release`.
+**This is a self-signed key for sideloading only.** Do not publish the keystore
+if you plan to distribute the app publicly; generate your own and re-sign.
+
+## Notes
+
+- Free AI stack: built-in keyless provider (`evoxa` via Pollinations) plus
+  optional free keys for Gemini / OpenRouter / Groq / Mistral, with an offline
+  deterministic fallback.
+- Voice uses Android `SpeechRecognizer` + TTS on the main thread. Voice input
+  needs the Google app / Speech Services and microphone permission.
+- Assets are packaged inside the APK; the WebView loads them from the local
+  `https://` asset server and caching is disabled after updates.
