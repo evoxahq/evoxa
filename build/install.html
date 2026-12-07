@@ -55,18 +55,18 @@
     <h1>EVOXA</h1>
     <p class="sub">PERSONAL INTELLIGENCE · FREE STACK</p>
 
-    <a class="dl" href="Evoxa-2.0.apk" download>Download Evoxa 2.0 APK</a>
-    <div class="meta">150 KB · Android 8.0+ · signed · version 2.0 (code 11)</div>
+    <a class="dl" href="Evoxa-2.1.apk" download>Download Evoxa 2.1 APK</a>
+    <div class="meta">154 KB · Android 8.0+ · signed · version 2.1 (code 12)</div>
 
     <div class="steps">
-      <b>WHAT'S NEW IN 2.0</b>
+      <b>WHAT'S NEW IN 2.1</b>
       <ol>
-        <li><b>Interrupt by speaking.</b> While Evoxa is answering, just start talking — an echo-cancelled mic check hears you, stops the answer, and takes your words. A new <b>Interrupt by speaking</b> switch can turn this off.</li>
-        <li><b>STOP button.</b> A red STOP control appears whenever Evoxa is listening or speaking. One tap silences the answer, cancels the auto-listen, and returns to standby.</li>
-        <li><b>Tap the mic to interrupt.</b> A tap during an answer now stops the speech and reopens the mic instead of ending the session.</li>
-        <li><b>Background listening.</b> A continuous session keeps running when you leave the app, with an ongoing notification that has a <b>Stop</b> action. Wake word also keeps working in the background.</li>
-        <li><b>No orphaned loops.</b> Stop during a long answer (or press STOP from the notification) also suppresses the reply that was still being generated; the 10-dry-turn limit still switches to the phone voice screen.</li>
-        <li><b>Everything from 1.8–1.9 included:</b> continuous listening after one tap, engine ranking, default-language recognition, and the no-match recovery fixes.</li>
+        <li><b>STOP now really stops.</b> It aborts the in-flight brain request, hides the thinking spinner, and suppresses any answer that was still arriving — in voice mode and in text/standby mode. No more standby screen while the request keeps running.</li>
+        <li><b>STOP is available while thinking.</b> The red button (now pulsing) appears as soon as a reply starts generating, not only while listening or speaking.</li>
+        <li><b>Speak over thinking too.</b> Barge-in now watches the mic during reply generation as well as during speech: start talking while Evoxa is thinking and it cancels that request and listens to you.</li>
+        <li><b>More reliable barge-in.</b> The echo-cancelled monitor retries for up to 3 seconds when the recognizer is still releasing the mic, and its speech threshold is lower, so it fires on more phones.</li>
+        <li><b>Notification STOP cancels too.</b> Pressing <b>Stop</b> on the ongoing notification also aborts a reply that is still being generated.</li>
+        <li><b>Everything from 2.0 included:</b> spoken barge-in during answers, visible STOP button, mic-tap interrupt, background continuous listening, engine ranking, and no-match recovery.</li>
       </ol>
     </div>
 
@@ -84,13 +84,13 @@
     <div class="steps">
       <b>PROJECT EXPORT</b>
       <ol>
-        <li><a href="Evoxa-source-v2.0.zip" download>Source + all APKs (1.9 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
-        <li><a href="Evoxa-full-project-v2.0.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
+        <li><a href="Evoxa-source-v2.1.zip" download>Source + all APKs (2.0 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
+        <li><a href="Evoxa-full-project-v2.1.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
       </ol>
     </div>
 
     <div class="foot">
-      SHA-256<br><code>ed2984338dffc54aecff66843262338c08d3012d27eef77f400d53245844cbfe</code>
+      SHA-256<br><code>7d73b5b520cbcbde7e3964d90227ed97dab88860271dcc88a7db8e24a173947f</code>
     </div>
   </main>
 </body>

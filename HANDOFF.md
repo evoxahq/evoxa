@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-07** · release **2.0** (versionCode 11)
+Last updated: **2026-12-07** · release **2.1** (versionCode 12)
 
 ---
 
@@ -15,11 +15,11 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-2.0.apk`
-- SHA-256: `ed2984338dffc54aecff66843262338c08d3012d27eef77f400d53245844cbfe`
+- Release APK: `build/Evoxa-2.1.apk`
+- SHA-256: `7d73b5b520cbcbde7e3964d90227ed97dab88860271dcc88a7db8e24a173947f`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (2.0)
+## Current release highlights (2.1)
 
 - `SpeechRecognizer` is created/started/cancelled on the main thread via
   `runMain()` — the original silent-mic bug.
@@ -56,17 +56,12 @@ requests through free AI providers with an offline rule-based fallback.
   are counted (`continuousMisses`); after 10 empty/no-match turns it switches
   to the system voice screen instead of looping forever.
 - **2.0 hands-free control:**
-  - **Barge-in:** while TTS is playing, a native monitor reads
-    `VOICE_COMMUNICATION` (echo-cancelled) 50 ms frames. It learns the echo
-    floor for ~450 ms, then triggers when RMS stays above
-    `max(1500, floor*1.9+500)` for ~200 ms. Trigger stops TTS, emits
+  - **Barge-in during TTS:** a native monitor reads `VOICE_COMMUNICATION`
+    (echo-cancelled) 50 ms frames. It learns the echo floor, then triggers on a
+    sustained signal above the adaptive threshold. Trigger stops TTS, emits
     `tts stopped barge:true` + `stt bargein`, and starts listening. Toggle:
     **Voice → Interrupt by speaking** (`setBargeIn`, persisted in JS settings
     only). Only runs in a continuous session.
-  - **STOP button** (`#btnStop`, fixed red pill) is visible whenever continuous,
-    listening or speaking. `stopVoiceSession()` clears `S.continuous`, cancels
-    timers, stops TTS/listening, and resumes wake if armed. Stopping during a
-    reply sets `S.stopRequested`, so `send()` suppresses the pending speech.
   - **Mic tap semantics:** tap while speaking = interrupt + reopen mic (keeps
     the session); tap while listening/continuous = end session; tap otherwise =
     start continuous. The native `startListening()` also stops TTS, so both
@@ -76,10 +71,41 @@ requests through free AI providers with an offline rule-based fallback.
     `startContinuousService()` (mic-type foreground service). The notification
     says “Evoxa is listening” and has a **Stop** action. `EvoxaService` broadcasts
     `MainActivity.ACTION_STOP`; the activity's `stopRx` ends listening, stops
-    TTS and emits `idle`. JS timers allow follow-ups while `document.hidden`
-    when `S.continuous`.
-  - **Tests:** `voicetest.cjs` now covers tap → partial → reply → auto-listen →
-    tap stop → tap restart → system screen → barge-in tap → STOP button.
+    TTS and emits `idle stop:true`. JS timers allow follow-ups while
+    `document.hidden` when `S.continuous`.
+- **2.1 STOP/cancel fix (user report from 2.0):**
+  - User reported: talking over the answer did not stop it; the floating STOP
+    only returned to standby and the request kept “thinking”. Root causes:
+    (a) STOP only set `S.stopRequested`, never aborted the HTTP stream, so the
+    turn finished and posted an answer anyway; (b) the STOP button was hidden
+    outside listening/speaking, so it was absent during a text-mode “thinking”
+    turn; (c) barge-in only ran while TTS was already playing, never during
+    reply generation; (d) the barge monitor gave up permanently if
+    `AudioRecord` was still blocked by the releasing recognizer.
+  - **HTTP cancellation:** `Bridge.cancelHttp()` aborts every in-flight request
+    (native `httpAbort` resolves the pending native promise; web fallback uses
+    `AbortController`). `AI.stream()` accepts `isCancelled`, throws a
+    `cancelled` error, and never falls through to another provider or the
+    offline brain after STOP. `runTurn()` checks `S.stopRequested` after
+    streaming and after tools, removes an empty “ghost” bubble, keeps any
+    partial text without speaking it, and clears `S.busy`.
+  - **STOP visibility:** `setState()` shows `#btnStop` whenever `S.busy` or
+    thinking/responding/listening/speaking/continuous; `.stop-btn.busy` pulses.
+    It now works in text/standby mode and during a voice turn.
+  - **Notification STOP:** `idle stop:true` also calls `cancelHttp()` and hides
+    the typing spinner, not just the mic.
+  - **Barge-in during thinking:** `setBusy(true/false)` from `runTurn()` starts
+    and stops the native monitor for the generation phase. It monitors while
+    `speaking || busy`, so speaking over “thinking” aborts the request. The
+    monitor retries `AudioRecord` init/start for up to ~3 s (20 × 150 ms) and
+    logs `barge-in mic ready after N tries` / `unavailable after N tries`.
+    Threshold lowered to `max(1000, floor*1.7+400)` with 3 × 50 ms frames
+    (150 ms) after a 400 ms settle.
+  - **No dropped follow-up:** `send()` retries for up to 1 s when a new voice
+    turn arrives while a just-cancelled turn is still winding down.
+  - **Tests:** `voicetest.cjs` covers normal voice flow; new `stoptest.cjs`
+    covers text-mode STOP (abort, no late answer, no speech), notification
+    STOP, barge-in during thinking, and a successful turn after a stop.
 
 ## Voice bug status (was OPEN in 1.6, fixed for 1.7)
 
@@ -108,8 +134,8 @@ requests through free AI providers with an offline rule-based fallback.
 opens, and whether the Google app has microphone permission. Then check the
 log for `engine …`, `start …`, `error 7 … heard=…`, `switch to system`.
 
-**Not verifiable here:** no adb/device access in this environment. All five
-jsdom tests pass, but they cannot exercise `SpeechRecognizer`.
+**Not verifiable here:** no adb/device access in this environment. All six
+jsdom tests pass, but they cannot exercise `SpeechRecognizer` or AEC.
 
 ## Device log analysis (1.9)
 
@@ -176,7 +202,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 11 --version-name 2.0`; bump both
+The script currently hardcodes `--version-code 12 --version-name 2.1`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `SHA256SUMS.txt` and this file.
 
@@ -190,10 +216,11 @@ node tooltest.cjs     # tool-call parsing
 node actiontest.cjs   # YouTube/action resolution
 node braintest.cjs    # provider routing + fallback
 node voicetest.cjs    # tap → reply → auto-listen → tap stop → barge-in → STOP
+node stoptest.cjs     # STOP aborts thinking (button + notification + voice barge)
 ```
 
-All five pass as of 2.0. They mock the native layer, so they cannot catch
-device-only `SpeechRecognizer` failures.
+All six pass as of 2.1. They mock the native layer, so they cannot catch
+device-only `SpeechRecognizer` or `AudioRecord` failures.
 
 ## AI providers (no key required)
 

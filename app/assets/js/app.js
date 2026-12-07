@@ -184,7 +184,12 @@
     mic.classList.toggle('listening', state === 'listening' || state === 'wake');
     mic.classList.toggle('speaking', state === 'speaking');
     var stop = $('btnStop');
-    if (stop) stop.hidden = !(S.continuous || state === 'listening' || state === 'speaking');
+    if (stop) {
+      stop.hidden = !(S.busy || S.continuous ||
+        state === 'thinking' || state === 'responding' ||
+        state === 'listening' || state === 'speaking');
+      stop.classList.toggle('busy', !!S.busy && state !== 'speaking');
+    }
   }
 
   function setLive(text) { $('liveText').textContent = text || ''; }
@@ -637,6 +642,7 @@
   async function runTurn(userText, image, opts) {
     opts = opts || {};
     S.busy = true;
+    if (B.setBusy) B.setBusy(true);
     setState('thinking');
     $('typing').hidden = false;
     $('typingText').textContent = hasAnyKey() ? 'thinking' : 'local reasoning';
@@ -651,6 +657,7 @@
     var paintFrame = null;
     var pendingText = '';
     var roundRaw = '';
+    var cancelled = false;
 
     function paint(final) {
       var show = visibleStream(pendingText);
@@ -660,6 +667,7 @@
     }
 
     function onDelta(piece) {
+      if (S.stopRequested) return;
       roundRaw += piece;
       pendingText = (fullVisible ? fullVisible + '\n\n' : '') + roundRaw;
       if (!paintFrame) {
@@ -690,6 +698,7 @@
 
       var rounds = 0;
       while (rounds < 3) {
+        if (S.stopRequested) { cancelled = true; break; }
         rounds++;
         var result = await AI.stream({
           settings: S.settings,
@@ -698,8 +707,10 @@
           image: rounds === 1 ? image : null,
           onDelta: onDelta,
           onProvider: function (cfg) { lastProviderCfg = cfg; updateBrainChip(cfg); },
-          onStatus: function (msg) { lastError = msg; }
+          onStatus: function (msg) { lastError = msg; },
+          isCancelled: function () { return S.stopRequested; }
         });
+        if (S.stopRequested) { cancelled = true; break; }
 
         var parsed = AI.extractTools(roundRaw);
         var visibleRound = parsed.text.trim();
@@ -720,6 +731,7 @@
           facts: S.facts,
           userName: S.settings.userName
         });
+        if (S.stopRequested) { cancelled = true; break; }
         renderToolTraces(assistantRef, results);
         haptic(10);
 
@@ -741,35 +753,77 @@
 
       if (!fullVisible.trim()) throw new Error('empty');
     } catch (e) {
-      var noKeys = !hasAnyKey();
-      usedOffline = true;
-      var fallback = await AI.offline(userText, {
-        settings: S.settings,
-        facts: S.facts,
-        notes: S.notes,
-        tasks: S.tasks,
-        userName: S.settings.userName,
-        hasKey: hasAnyKey(),
-        deviceSummary: deviceSummary,
-        tool: execTool
-      });
-      if (!fullVisible.trim()) {
-        fullVisible = fallback;
+      if (S.stopRequested || (e && e.cancelled)) {
+        // STOP must abort the turn, never fall through to the offline brain.
+        cancelled = true;
       } else {
-        fullVisible += '\n\n' + fallback;
-      }
-      pendingText = fullVisible;
-      paint(true);
-      assistantRef.content = fullVisible;
-      lastProviderCfg = null;
-      if (!noKeys && e.message && e.message !== 'no keys' && e.message !== 'empty') {
-        lastError = e.message;
+        var noKeys = !hasAnyKey();
+        usedOffline = true;
+        var fallback = await AI.offline(userText, {
+          settings: S.settings,
+          facts: S.facts,
+          notes: S.notes,
+          tasks: S.tasks,
+          userName: S.settings.userName,
+          hasKey: hasAnyKey(),
+          deviceSummary: deviceSummary,
+          tool: execTool
+        });
+        if (!fullVisible.trim()) {
+          fullVisible = fallback;
+        } else {
+          fullVisible += '\n\n' + fallback;
+        }
+        pendingText = fullVisible;
+        paint(true);
+        assistantRef.content = fullVisible;
+        lastProviderCfg = null;
+        if (!noKeys && e.message && e.message !== 'no keys' && e.message !== 'empty') {
+          lastError = e.message;
+        }
       }
     }
     }
 
+    if (cancelled || S.stopRequested) {
+      $('typing').hidden = true;
+      if (paintFrame) { cancelAnimationFrame(paintFrame); paintFrame = null; }
+      var stoppedText = String(pendingText || fullVisible || '').trim();
+      if (stoppedText) {
+        bubble.innerHTML = MD.render(visibleStream(stoppedText));
+        assistantRef.content = stoppedText;
+        S.messages.push({
+          role: 'assistant',
+          content: stoppedText,
+          ts: Date.now(),
+          provider: 'stopped'
+        });
+        S.messages = S.messages.slice(-MAX_HISTORY);
+        save();
+      } else {
+        // Never leave an empty "ghost" bubble in the transcript.
+        assistantRef.root.remove();
+      }
+      S.stopRequested = false;
+      S.busy = false;
+      if (B.setBusy) B.setBusy(false);
+      setLive('');
+      if (S.listening) {
+        // A barge-in already reopened the mic; keep the listening UI.
+        setState('listening');
+        setLive('Listening…');
+      } else {
+        setState(hasAnyKey() ? 'idle' : 'offline');
+        updateBrainChip(lastProviderCfg);
+        resumeWake();
+      }
+      return stoppedText;
+    }
+
     $('typing').hidden = true;
     if (paintFrame) cancelAnimationFrame(paintFrame);
+    S.busy = false;
+    if (B.setBusy) B.setBusy(false);
 
     // finalise
     assistantRef.root.querySelector('.msg-actions') || null;
@@ -794,7 +848,6 @@
     S.messages = S.messages.slice(-MAX_HISTORY);
     save();
 
-    S.busy = false;
     updateBrainChip(lastProviderCfg);
     SFX.receive();
 
@@ -822,7 +875,15 @@
     text = String(text || '').trim();
     var image = S.pendingImage;
     if (!text && !image) return;
-    if (S.busy) { toast('One moment — still working'); return; }
+    if (S.busy) {
+      if (S.stopRequested && (opts._wait || 0) < 4) {
+        var nextOpts = Object.assign({}, opts, { _wait: (opts._wait || 0) + 1 });
+        setTimeout(function () { send(text, nextOpts); }, 250);
+      } else {
+        toast('One moment — still working');
+      }
+      return;
+    }
     S.stopRequested = false;
     clearFollowTimer();
     S.voiceTurn = !!opts.voice;
@@ -1365,11 +1426,19 @@
         'Android is blocking the microphone. Turn Mic access back on (swipe down from the top and tap the mic icon), then tap the mic in Evoxa.',
         'OK', null);
     } else if (d.state === 'bargein') {
-      // The native barge-in detector heard the user over the answer.
+      // The native barge-in detector heard the user over the answer — or over
+      // the thinking spinner. Cancel any in-flight reply before listening.
+      if (S.busy) {
+        S.stopRequested = true;
+        $('typing').hidden = true;
+        if (B.cancelHttp) { try { B.cancelHttp(); } catch (e) { } }
+      }
       S.speaking = false;
       S.continuous = true;
       S.contFails = 0;
       S.voiceTurn = true;
+      // Native triggerBargeIn() is starting the recognizer for this turn.
+      S.listening = true;
       $('btnMic').classList.remove('speaking');
       $('btnMic').classList.add('listening');
       $('btnMic').classList.remove('wake');
@@ -1401,11 +1470,16 @@
       toast('Allow microphone access to talk to Evoxa', true);
     } else if (d.state === 'idle') {
       if (d.stop || (S.systemStt && S.continuous)) {
+        var stopBusy = S.busy;
         S.continuous = false;
         S.voiceTurn = false;
-        S.stopRequested = S.busy;
+        S.stopRequested = stopBusy;
         clearFollowTimer();
         if (B.setContinuous) B.setContinuous(false);
+        if (stopBusy) {
+          $('typing').hidden = true;
+          if (B.cancelHttp) { try { B.cancelHttp(); } catch (e) { } }
+        }
       }
       S.listening = false;
       clearListenWatch();
@@ -1545,6 +1619,12 @@
     clearFollowTimer();
     clearListenWatch();
     if (B.setContinuous) B.setContinuous(false);
+    if (wasBusy) {
+      // Abort the network/tool turn right now. Without this the request kept
+      // running after STOP and the late answer appeared anyway.
+      $('typing').hidden = true;
+      if (B.cancelHttp) { try { B.cancelHttp(); } catch (e) { } }
+    }
     if (S.listening) B.stopListen();
     if (S.speaking) {
       B.stopSpeak();
@@ -1555,9 +1635,9 @@
     $('btnMic').classList.remove('listening');
     $('btnMic').classList.remove('wake');
     setLive('');
+    setState(hasAnyKey() ? 'idle' : 'offline');
     if (S.settings.wake) resumeWake();
-    else setState('idle');
-    if (!silent) toast('Stopped');
+    if (!silent) toast(wasBusy ? 'Stopped — reply cancelled' : 'Stopped');
   }
 
   function micTap() {

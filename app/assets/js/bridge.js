@@ -135,6 +135,12 @@
       if (Native) { call('setBargeIn', !!on); return; }
     },
 
+    // Tells native whether a reply is being generated, so the barge monitor can
+    // also catch the user speaking over the "thinking" phase.
+    setBusy: function (on) {
+      if (Native) { call('setBusy', !!on); return; }
+    },
+
     voiceLog: function () {
       if (Native) return String(call('voiceLog') || '');
       return '';
@@ -278,6 +284,18 @@
       if (Native) { call('httpAbort', id); return; }
       var h = pendingHttp[id];
       if (h && h.ctrl) h.ctrl.abort();
+    },
+
+    // Aborts every in-flight request, including the streaming brain call.
+    cancelHttp: function () {
+      Object.keys(pendingHttp).forEach(function (id) {
+        var h = pendingHttp[id];
+        if (!h) return;
+        try {
+          if (h.abort) h.abort();
+          else if (h.ctrl) h.ctrl.abort();
+        } catch (e) { }
+      });
     }
   };
 

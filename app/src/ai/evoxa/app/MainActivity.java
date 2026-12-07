@@ -136,6 +136,7 @@ public class MainActivity extends Activity {
     private boolean heardAudio = false;
     private volatile boolean continuousListen = false;
     private int continuousMisses = 0;
+    private volatile boolean busy = false;
     private volatile boolean bargeInEnabled = true;
     private volatile boolean bargeMonitorRunning = false;
     private volatile AudioRecord bargeRecord = null;
@@ -513,8 +514,9 @@ public class MainActivity extends Activity {
      * the turn. Everything is best-effort; if AudioRecord is unavailable the
      * feature silently disables itself.
      */
-    private void startBargeMonitor() {
+    private synchronized void startBargeMonitor() {
         if (!bargeInEnabled || systemStt || !hasMic() || !continuousListen) return;
+        if (!speaking && !busy) return;
         if (bargeMonitorRunning) return;
         bargeMonitorRunning = true;
         Thread t = new Thread(() -> {
@@ -524,21 +526,41 @@ public class MainActivity extends Activity {
                 int min = AudioRecord.getMinBufferSize(rate,
                         AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
                 int bufSize = Math.max(min, rate / 5 * 2);
-                rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                        rate, AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT, bufSize);
-                if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-                    logStt("barge-in unavailable");
+                // The recognizer can still hold the mic right after it is
+                // cancelled. Retry for up to ~3 s instead of giving up on the
+                // first "unavailable" and losing barge-in for the whole turn.
+                boolean recording = false;
+                int attempt = 0;
+                for (; attempt < 20; attempt++) {
+                    if (!bargeMonitorRunning || (!speaking && !busy)) return;
+                    try {
+                        rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                                rate, AudioFormat.CHANNEL_IN_MONO,
+                                AudioFormat.ENCODING_PCM_16BIT, bufSize);
+                        if (rec.getState() == AudioRecord.STATE_INITIALIZED) {
+                            rec.startRecording();
+                            if (rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                                recording = true;
+                                break;
+                            }
+                        }
+                    } catch (Exception ignored) { }
+                    try { if (rec != null) rec.release(); } catch (Exception ignored) { }
+                    rec = null;
+                    Thread.sleep(150);
+                }
+                if (!recording || rec == null) {
+                    logStt("barge-in unavailable after " + attempt + " tries");
                     return;
                 }
+                logStt("barge-in mic ready after " + attempt + " tries");
                 bargeRecord = rec;
-                rec.startRecording();
                 short[] frame = new short[800]; // 50 ms
                 double floor = 0;
                 int floorFrames = 0;
                 int loudFrames = 0;
                 long started = SystemClock.elapsedRealtime();
-                while (bargeMonitorRunning && speaking) {
+                while (bargeMonitorRunning && (speaking || busy)) {
                     int n = rec.read(frame, 0, frame.length);
                     if (n <= 0) { Thread.sleep(30); continue; }
                     double sum = 0;
@@ -552,11 +574,11 @@ public class MainActivity extends Activity {
                         continue;
                     }
                     // Give the first third of a second to settle after TTS starts.
-                    if (SystemClock.elapsedRealtime() - started < 450) continue;
-                    double threshold = Math.max(1500, floor * 1.9 + 500);
+                    if (SystemClock.elapsedRealtime() - started < 400) continue;
+                    double threshold = Math.max(1000, floor * 1.7 + 400);
                     if (rms > threshold) {
                         loudFrames++;
-                        if (loudFrames >= 4) { // ~200 ms of continuous voice
+                        if (loudFrames >= 3) { // ~150 ms of continuous voice
                             logStt("barge-in detected rms=" + (int) rms
                                     + " floor=" + (int) floor);
                             triggerBargeIn();
@@ -581,7 +603,7 @@ public class MainActivity extends Activity {
         t.start();
     }
 
-    private void stopBargeMonitor() {
+    private synchronized void stopBargeMonitor() {
         bargeMonitorRunning = false;
         AudioRecord rec = bargeRecord;
         if (rec != null) {
@@ -591,14 +613,15 @@ public class MainActivity extends Activity {
 
     private void triggerBargeIn() {
         runMain(() -> {
-            if (!speaking) return;
+            if (!speaking && !busy) return;
+            boolean wasSpeaking = speaking;
             bargeMonitorRunning = false;
             speakSeq++;
             speaking = false;
             lastUtteranceId = "";
-            if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+            if (wasSpeaking && tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
             continuousListen = true;
-            emit("tts", "{\"state\":\"stopped\",\"barge\":true}");
+            if (wasSpeaking) emit("tts", "{\"state\":\"stopped\",\"barge\":true}");
             emit("stt", "{\"state\":\"bargein\",\"wake\":false}");
             startListening();
         });
@@ -1186,6 +1209,7 @@ public class MainActivity extends Activity {
 
     private void stopSpeechRecognitionInternal() {
         stopBargeMonitor();
+        busy = false;
         wakeWant = false;
         wakeMode = false;
         manualWant = false;
@@ -1851,6 +1875,14 @@ public class MainActivity extends Activity {
             bargeInEnabled = on;
             if (!on) stopBargeMonitor();
             logStt("bargeIn=" + on);
+        }
+
+        @JavascriptInterface
+        public void setBusy(boolean on) {
+            busy = on;
+            if (on) startBargeMonitor();
+            else if (!speaking) stopBargeMonitor();
+            logStt("busy=" + on);
         }
 
         @JavascriptInterface

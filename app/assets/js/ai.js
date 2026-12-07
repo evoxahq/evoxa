@@ -257,7 +257,7 @@
     var headers = {
       'Content-Type': 'application/json',
       'Accept': 'text/event-stream',
-      'User-Agent': 'Evoxa/2.0 (Android)'
+      'User-Agent': 'Evoxa/2.1 (Android)'
     };
     if (cfg.key) headers['Authorization'] = 'Bearer ' + cfg.key;
     if (provider === 'openrouter') {
@@ -318,6 +318,16 @@
     });
   }
 
+  function cancelledError() {
+    var e = new Error('cancelled');
+    e.cancelled = true;
+    return e;
+  }
+
+  function isStopped(opts) {
+    return !!(opts && opts.isCancelled && opts.isCancelled());
+  }
+
   async function streamChat(opts) {
     var settings = opts.settings;
     var chain = providerChain(settings, !!opts.image);
@@ -328,14 +338,21 @@
     }
     var errors = [];
     for (var i = 0; i < chain.length; i++) {
+      if (isStopped(opts)) throw cancelledError();
       var cfg = chain[i];
       if (opts.onProvider) opts.onProvider(cfg);
       try {
+        var out;
         if (cfg.id === 'gemini') {
-          return await streamGemini(cfg, opts.system, opts.messages, opts.image, settings, opts.onDelta);
+          out = await streamGemini(cfg, opts.system, opts.messages, opts.image, settings, opts.onDelta);
+        } else {
+          out = await streamOpenAi(cfg, cfg.id, opts.system, opts.messages, opts.image, settings, opts.onDelta);
         }
-        return await streamOpenAi(cfg, cfg.id, opts.system, opts.messages, opts.image, settings, opts.onDelta);
+        if (isStopped(opts)) throw cancelledError();
+        return out;
       } catch (e) {
+        // A STOP must not fall through to the next provider.
+        if (isStopped(opts) || e.cancelled) throw cancelledError();
         errors.push(PROVIDERS[cfg.id].short + ': ' + e.message);
         if (opts.onStatus) opts.onStatus(e.message);
       }

@@ -5,8 +5,8 @@
 Evoxa is a native Android app with a custom HUD-style interface. It talks, listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (146 KB, signed, Android 8.0+)
-- **Release copy:** [`build/Evoxa-2.0.apk`](build/Evoxa-2.0.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (154 KB, signed, Android 8.0+)
+- **Release copy:** [`build/Evoxa-2.1.apk`](build/Evoxa-2.1.apk)
 
 ---
 
@@ -32,7 +32,7 @@ Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evo
 ### Verify the download
 
 ```
-sha256  c38a8d179e694c506dca7d58e5186e9c6851aa94d4859e755f1d9deaf7ceb71e
+sha256  7d73b5b520cbcbde7e3964d90227ed97dab88860271dcc88a7db8e24a173947f
 ```
 
 APK signing certificate SHA-256:
@@ -66,7 +66,8 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 - Native Android **text-to-speech** (choose any installed voice, rate, pitch).
 - Native **speech recognition** with live partial results and automatic retry after transient errors.
 - **Tap once to talk continuously.** A single tap starts a hands-free session: after every spoken answer Evoxa listens again automatically, and silence just restarts the recognizer.
-- **Interrupt any time.** Start speaking while Evoxa is answering and it stops to hear you (echo-cancelled barge-in, toggle in **Voice**). You can also tap the mic or the red **STOP** button.
+- **Interrupt any time.** Start speaking while Evoxa is answering *or still thinking*, and it cancels the request and hears you (echo-cancelled barge-in, toggle in **Voice**). You can also tap the mic or the red **STOP** button.
+- **STOP really cancels.** The red **STOP** button appears while thinking, listening and speaking. It aborts the in-flight brain request, hides the spinner, suppresses late answers, and works in text/standby mode as well as voice. The notification **Stop** action does the same.
 - **Works in the background.** A continuous session keeps listening when you leave the app, and the ongoing notification has a **Stop** action. Wake word runs in the background too.
 - **Microphone permission:** tapping the mic requests access and starts listening automatically once allowed.
 - **Hands-free follow-up:** optional Voice setting that listens again after a spoken answer, so you can keep the conversation going. Says “Go ahead…” and stops after six turns or silence.
@@ -175,10 +176,11 @@ node run.cjs        # boot, onboarding, offline reply
 node tooltest.cjs   # full tool-call round trip (note -> result -> answer)
 node actiontest.cjs # "open YouTube and play Syahi" resolves a video URL
 node voicetest.cjs  # mic tap, partials, reply, TTS, hands-free follow-up
+node stoptest.cjs   # STOP aborts thinking (button, notification, voice barge)
 node braintest.cjs  # keyless built-in provider + Groq reasoning request
 ```
 
-All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice test drives native STT/TTS events end to end.
+All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end.
 
 ---
 
