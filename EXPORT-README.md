@@ -38,7 +38,7 @@ evoxa/
 - Package: `ai.evoxa.app`
 - Version: 2.3 (code 14)
 - Min SDK: 26 (Android 8.0+), target SDK: 34
-- SHA-256: `1f117f4d74d3a8d2fda5fc3c2cf50d10252a3d965477fe3ee44c1d6c535921b4`
+- SHA-256: `6352986155babe7d43f1015106af979f959a207d3aa94ccac99e6d6ea7ddadec`
 - Signing certificate SHA-256:
   `F3:BF:69:D0:12:6C:A4:91:61:95:9C:A1:8A:18:2F:56:B7:C3:48:1E:B0:BF:73:DF:36:93:30:11:7F:15:6A:97`
 

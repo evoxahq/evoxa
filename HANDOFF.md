@@ -16,7 +16,7 @@ requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
 - Release APK: `build/Evoxa-2.3.apk`
-- SHA-256: `1f117f4d74d3a8d2fda5fc3c2cf50d10252a3d965477fe3ee44c1d6c535921b4`
+- SHA-256: `6352986155babe7d43f1015106af979f959a207d3aa94ccac99e6d6ea7ddadec`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
 ## Current release highlights (2.3)

@@ -387,7 +387,7 @@ public final class WhatsAppKit {
      * lets the system launch the chat (the allowed path). A locked phone gets
      * a full-screen notification that wakes the screen and asks for unlock.
      */
-    public static void fireScheduled(Context ctx, JSONObject o) {
+    public static synchronized void fireScheduled(Context ctx, JSONObject o) {
         String id = o.optString("id", "");
         String number = o.optString("number", "");
         String name = o.optString("name", "");
