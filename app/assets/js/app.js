@@ -39,6 +39,7 @@
     listening: false,
     speaking: false,
     wakeOn: false,
+    systemStt: false,
     voiceTurn: false,
     followUps: 0,
     lastProvider: null,
@@ -1043,6 +1044,9 @@
     if (!el) return;
     var st = {};
     try { st = B.voiceStatus() || {}; } catch (e) { st = {}; }
+    S.systemStt = !!st.systemStt;
+    var sw = $('swSystemStt');
+    if (sw) sw.setAttribute('aria-checked', S.systemStt ? 'true' : 'false');
     if (!B.native || st.native === false) {
       el.innerHTML = '<b>Browser preview.</b> Voice uses this browser\'s speech engine; the Android app uses your phone engine.';
       return;
@@ -1054,6 +1058,8 @@
     var bits = [];
     bits.push(st.mic ? '<b>Microphone ready</b>' : '<b>Microphone permission needed</b>');
     bits.push(st.tts ? 'voice ready' : 'no text-to-speech voice installed');
+    if (st.systemStt) bits.push('<b>Phone voice input</b>');
+    if (st.micMute) bits.push('<b>Microphone muted by Android</b>');
     el.innerHTML = bits.join(' · ');
   }
 
@@ -1229,6 +1235,7 @@
 
   function startVoiceFollowUp() {
     clearFollowTimer();
+    if (S.systemStt) return false;
     if (!S.settings.voiceLoop || !S.voiceTurn) return false;
     if (!canListenNow()) return false;
     if (S.followUps >= 6) { S.followUps = 0; return false; }
@@ -1248,7 +1255,7 @@
     if (code === 4) return 'Speech service had a server error';
     if (code === 5) return 'Speech service was busy — tap the mic again';
     if (code === 6) return 'I did not hear anything — tap the mic and speak';
-    if (code === 7) return 'I did not catch that — tap the mic and speak clearly';
+    if (code === 7) return 'The speech service is not hearing your mic — check the Google app\'s microphone permission';
     if (code === 8) return 'Speech recognizer is busy — give it a second';
     if (code === 9) return 'Microphone permission is needed';
     if (code === 13) return 'Speech service is not available on this phone';
@@ -1288,6 +1295,38 @@
       }
     } else if (d.state === 'processing') {
       if (!d.wake) { setState('thinking', 'PROCESSING'); setLive(''); }
+    } else if (d.state === 'system') {
+      // Native fell back to the phone's own voice screen.
+      S.systemStt = true;
+      if ($('swSystemStt')) $('swSystemStt').setAttribute('aria-checked', 'true');
+      S.listening = true;
+      clearListenWatch();
+      $('btnMic').classList.add('listening');
+      $('btnMic').classList.remove('wake');
+      setState('listening');
+      setLive('Phone voice input…');
+    } else if (d.state === 'switching') {
+      clearListenWatch();
+      setState('listening');
+      setLive('Opening phone voice input…');
+      toast('The mic engine is not responding — opening phone voice input');
+    } else if (d.state === 'retry') {
+      S.listening = true;
+      $('btnMic').classList.add('listening');
+      setState('listening');
+      setLive('Listening again…');
+      armListenWatch();
+    } else if (d.state === 'muted') {
+      S.listening = false;
+      clearListenWatch();
+      $('btnMic').classList.remove('listening');
+      $('btnMic').classList.remove('wake');
+      setLive('');
+      setState('error');
+      SFX.error();
+      openModal('Microphone is off',
+        'Android is blocking the microphone. Turn Mic access back on (swipe down from the top and tap the mic icon), then tap the mic in Evoxa.',
+        'OK', null);
     } else if (d.state === 'done') {
       if (!d.wake) { S.listening = false; clearListenWatch(); }
     } else if (d.state === 'empty') {
@@ -1813,6 +1852,12 @@
       B.speak('Systems online. I am Evoxa, your personal intelligence.');
       haptic(10);
     });
+    $('btnVoiceLog').addEventListener('click', function () {
+      var log = B.voiceLog();
+      B.copy(log || 'No voice events recorded yet');
+      toast(log ? 'Voice log copied' : 'No voice events yet');
+      haptic(8);
+    });
     $('btnTestMic').addEventListener('click', function () {
       closeSheet();
       setTimeout(function () {
@@ -1846,6 +1891,13 @@
       haptic(8);
     });
     $('swWake').addEventListener('click', toggleWake);
+    $('swSystemStt').addEventListener('click', function () {
+      S.systemStt = !S.systemStt;
+      this.setAttribute('aria-checked', S.systemStt ? 'true' : 'false');
+      B.setSystemStt(S.systemStt);
+      toast(S.systemStt ? 'Phone voice input on' : 'Phone voice input off');
+      haptic(8);
+    });
     $('swVoiceLoop').addEventListener('click', function () {
       S.settings.voiceLoop = !S.settings.voiceLoop;
       this.setAttribute('aria-checked', S.settings.voiceLoop ? 'true' : 'false');
@@ -2067,6 +2119,7 @@
     renderMemory();
     buildSuggestions();
     syncSettingsUI();
+    renderVoiceStatus();
     setState(hasAnyKey() ? 'idle' : 'offline');
     setClock();
     setInterval(setClock, 10000);

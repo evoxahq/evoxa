@@ -9,9 +9,12 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -34,6 +37,7 @@ import android.os.Vibrator;
 import android.provider.AlarmClock;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
+import android.speech.RecognitionService;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
@@ -65,6 +69,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -114,6 +119,20 @@ public class MainActivity extends Activity {
     private Runnable listenStart = null;
 
     private static final int REQ_MIC = 43;
+    private static final int REQ_VOICE_INPUT = 44;
+    private static final String VOICE_PREFS = "evoxa_voice";
+    private static final String K_SYSTEM_STT = "system_stt";
+
+    /** True when the embedded recognizer cannot hear this phone and requests
+     *  are handed to the system voice-input screen instead. Persisted. */
+    private boolean systemStt = false;
+    private boolean systemDialogOpen = false;
+    private int manualNoMatch = 0;
+    private int startTries = 0;
+    private boolean heardAudio = false;
+    private long sessionStartMs = 0L;
+    private String engineName = "default";
+    private final ArrayDeque<String> sttLog = new ArrayDeque<>();
 
     // ------------------------------------------------------------- on-device brain
 
@@ -155,6 +174,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        loadVoicePrefs();
         getWindow().setStatusBarColor(Color.parseColor("#04060C"));
         getWindow().setNavigationBarColor(Color.parseColor("#04060C"));
 
@@ -318,11 +338,36 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_VOICE_INPUT) {
+            systemDialogOpen = false;
+            manualWant = false;
+            if (resultCode == RESULT_OK && data != null) {
+                ArrayList<String> list = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                String text = (list != null && !list.isEmpty()) ? list.get(0) : null;
+                if (text != null && !text.trim().isEmpty()) {
+                    logStt("system result " + text.length() + " chars");
+                    emit("stt", "{\"state\":\"done\",\"wake\":false}");
+                    emit("speech", "{\"text\":" + q(text) + ",\"final\":true}");
+                    return;
+                }
+            }
+            logStt("system cancelled");
+            emit("stt", "{\"state\":\"idle\"}");
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
     protected void onPause() {
         resumed = false;
         // Keep wake-word listening alive in the background via the foreground
-        // service. Manual listening still stops normally.
-        if (!wakeWant) stopSpeechRecognition();
+        // service. Manual listening still stops normally, except while a
+        // permission prompt or the system voice screen is on top of us.
+        if (!wakeWant && !pendingMicStart && !pendingWakeStart && !systemDialogOpen) {
+            stopSpeechRecognition();
+        }
         super.onPause();
     }
 
@@ -477,28 +522,92 @@ public class MainActivity extends Activity {
         else main.post(r);
     }
 
+    /** Some ROMs expose a stub recognition service as the default; prefer the
+     *  Google engine when it is present, because it actually returns text. */
+    private ComponentName preferredEngine() {
+        try {
+            List<ResolveInfo> services = getPackageManager().queryIntentServices(
+                    new Intent(RecognitionService.SERVICE_INTERFACE), 0);
+            for (ResolveInfo ri : services) {
+                if (ri.serviceInfo == null || ri.serviceInfo.packageName == null) continue;
+                if (!ri.serviceInfo.packageName.contains("google")) continue;
+                return new ComponentName(ri.serviceInfo.packageName, ri.serviceInfo.name);
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private void logStt(String msg) {
+        Log.d("EvoxaStt", msg);
+        String line = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US)
+                .format(new java.util.Date()) + "  " + msg;
+        synchronized (sttLog) {
+            sttLog.addLast(line);
+            while (sttLog.size() > 40) sttLog.removeFirst();
+        }
+    }
+
+    private void loadVoicePrefs() {
+        try {
+            systemStt = getSharedPreferences(VOICE_PREFS, MODE_PRIVATE)
+                    .getBoolean(K_SYSTEM_STT, false);
+        } catch (Exception ignored) { }
+    }
+
+    private void setSystemSttPref(boolean on) {
+        systemStt = on;
+        try {
+            getSharedPreferences(VOICE_PREFS, MODE_PRIVATE).edit()
+                    .putBoolean(K_SYSTEM_STT, on).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private String languageTag() {
+        String lang = Locale.getDefault().toLanguageTag();
+        if (lang == null || lang.isEmpty() || "und".equals(lang)) return "en-US";
+        return lang;
+    }
+
     private void initRecognizer() {
         if (recognizer != null) return;
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             emit("stt", "{\"state\":\"unavailable\",\"reason\":\"no-recognition-service\"}");
             return;
         }
+        ComponentName engine = preferredEngine();
         try {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer = engine != null
+                    ? SpeechRecognizer.createSpeechRecognizer(this, engine)
+                    : SpeechRecognizer.createSpeechRecognizer(this);
+            engineName = engine == null ? "default" : engine.flattenToShortString();
+            logStt("engine " + engineName);
         } catch (Exception e) {
-            recognizer = null;
-            emit("stt", "{\"state\":\"unavailable\",\"reason\":" + q(String.valueOf(e.getMessage())) + "}");
-            return;
+            // A pinned engine can be present but unusable. Fall back to the
+            // platform default before giving up.
+            try {
+                recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                engineName = "default";
+                logStt("engine fallback default");
+            } catch (Exception e2) {
+                recognizer = null;
+                emit("stt", "{\"state\":\"unavailable\",\"reason\":" + q(String.valueOf(e.getMessage())) + "}");
+                return;
+            }
         }
         recognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) {
+                startTries = 0;
+                logStt("ready " + (wakeMode ? "wake" : "manual"));
                 emit("stt", "{\"state\":\"ready\",\"wake\":" + wakeMode + "}");
             }
             @Override public void onBeginningOfSpeech() {
                 listenRetries = 0;
+                heardAudio = true;
+                logStt("speech start");
                 emit("stt", "{\"state\":\"speech\",\"wake\":" + wakeMode + "}");
             }
             @Override public void onRmsChanged(float rmsdB) {
+                if (rmsdB > 1.5f) heardAudio = true;
                 long now = SystemClock.elapsedRealtime();
                 if (now - lastRms > 110) {
                     lastRms = now;
@@ -515,6 +624,9 @@ public class MainActivity extends Activity {
                 boolean wasManual = manualWant;
                 boolean wasWake = wakeMode && wakeWant;
                 if (!wasManual && !wasWake) return;
+                long elapsed = SystemClock.elapsedRealtime() - sessionStartMs;
+                logStt("error " + error + (wakeMode ? " wake" : " manual")
+                        + " heard=" + heardAudio + " ms=" + elapsed);
                 if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                     wakeWant = false;
                     wakeMode = false;
@@ -531,11 +643,41 @@ public class MainActivity extends Activity {
                     scheduleWakeRestart(delay);
                     return;
                 }
-                if (manualWant && !speaking && isTransient(error) && listenRetries < 2) {
-                    listenRetries++;
-                    long delay = error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ? 750 : 380;
-                    scheduleListenStart(delay);
-                    return;
+                if (manualWant && !speaking) {
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH
+                            || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                            || error == SpeechRecognizer.ERROR_AUDIO) {
+                        manualNoMatch++;
+                        boolean fastFail = elapsed < 900;
+                        if (!systemStt && (fastFail || manualNoMatch >= 2)) {
+                            // The embedded service is running but not turning
+                            // speech into text. Hand the next request to the
+                            // phone's own voice-input screen, which works even
+                            // where SpeechRecognizer always says NO_MATCH.
+                            setSystemSttPref(true);
+                            manualNoMatch = 0;
+                            logStt("switch to system voice input");
+                            emit("stt", "{\"state\":\"switching\",\"wake\":false}");
+                            launchSystemVoiceInput();
+                            return;
+                        }
+                        if (!systemStt && manualNoMatch < 2) {
+                            logStt("retry embedded");
+                            emit("stt", "{\"state\":\"retry\",\"wake\":false}");
+                            scheduleListenStart(380);
+                            return;
+                        }
+                    }
+                    if (systemStt) {
+                        launchSystemVoiceInput();
+                        return;
+                    }
+                    if (isTransient(error) && listenRetries < 2) {
+                        listenRetries++;
+                        long delay = error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ? 750 : 380;
+                        scheduleListenStart(delay);
+                        return;
+                    }
                 }
                 manualWant = false;
                 emit("stt", "{\"state\":\"error\",\"code\":" + error + ",\"wake\":" + wakeMode + "}");
@@ -544,6 +686,8 @@ public class MainActivity extends Activity {
                 recognizing = false;
                 if (!wakeMode && !manualWant) return;
                 String text = firstResult(results);
+                logStt("results " + (text == null ? 0 : text.length()) + " chars"
+                        + (wakeMode ? " wake" : " manual"));
                 if (text != null && !text.trim().isEmpty()) {
                     if (wakeMode) {
                         if (matchesWake(text)) {
@@ -674,6 +818,9 @@ public class MainActivity extends Activity {
             wakeMode = false;
             manualWant = true;
             listenRetries = 0;
+            manualNoMatch = 0;
+            startTries = 0;
+            boolean wasSpeaking = speaking;
             if (speaking) {
                 speakSeq++;
                 speaking = false;
@@ -681,7 +828,23 @@ public class MainActivity extends Activity {
                 if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
                 emit("tts", "{\"state\":\"stopped\"}");
             }
-            scheduleListenStart(0);
+            if (systemStt) {
+                launchSystemVoiceInput();
+                return;
+            }
+            // A wake session may still own the recognizer. Cancel it first and
+            // leave a gap so its late callback cannot be read as this request.
+            if (recognizing) {
+                cancelRecognizer();
+                scheduleListenStart(220);
+            } else if (wasSpeaking) {
+                // Some TTS engines keep the audio path busy briefly after stop,
+                // which makes the recognizer hear silence and return NO_MATCH.
+                lastCancelMs = SystemClock.elapsedRealtime();
+                scheduleListenStart(320);
+            } else {
+                scheduleListenStart(0);
+            }
         });
     }
 
@@ -707,12 +870,28 @@ public class MainActivity extends Activity {
 
     private void startSessionNow() {
         if (recognizer == null) return;
-        if (recognizing || speaking) return;
+        if (recognizing) {
+            if (manualWant && startTries < 6) {
+                startTries++;
+                scheduleListenStart(200);
+            }
+            return;
+        }
+        if (speaking) return;
         if (!hasMic()) {
             manualWant = false;
             emit("stt", "{\"state\":\"denied\"}");
             return;
         }
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am != null && am.isMicrophoneMute()) {
+                manualWant = false;
+                logStt("mic muted by system");
+                emit("stt", "{\"state\":\"muted\",\"wake\":false}");
+                return;
+            }
+        } catch (Exception ignored) { }
         long since = SystemClock.elapsedRealtime() - lastCancelMs;
         if (since < 140) {
             scheduleListenStart(140 - since);
@@ -721,18 +900,25 @@ public class MainActivity extends Activity {
         try {
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            String lang = Locale.getDefault().toLanguageTag();
-            if (lang == null || lang.isEmpty() || "und".equals(lang)) lang = "en-US";
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+            String lang = languageTag();
+            boolean minimal = !wakeMode && manualNoMatch > 0;
+            if (!minimal) {
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, wakeMode ? 950 : 1400);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, wakeMode ? 650 : 1000);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 650);
+            }
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
             i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, wakeMode ? 950 : 1400);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, wakeMode ? 650 : 1000);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 650);
+            heardAudio = false;
+            sessionStartMs = SystemClock.elapsedRealtime();
             recognizer.startListening(i);
             recognizing = true;
+            startTries = 0;
+            logStt("start " + (wakeMode ? "wake" : "manual") + " lang=" + lang
+                    + (minimal ? " minimal" : ""));
             emit("stt", "{\"state\":\"listening\",\"wake\":" + wakeMode + "}");
         } catch (Exception e) {
             recognizing = false;
@@ -823,6 +1009,40 @@ public class MainActivity extends Activity {
             manualWant = false;
             clearRestarts();
             cancelRecognizer();
+        });
+    }
+
+    /** Opens the phone's own voice-input screen. This is the safety net for
+     *  devices whose embedded SpeechRecognizer always answers ERROR_NO_MATCH. */
+    private void launchSystemVoiceInput() {
+        runMain(() -> {
+            if (systemDialogOpen) return;
+            manualWant = false;
+            wakeWant = false;
+            wakeMode = false;
+            clearRestarts();
+            cancelRecognizer();
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag());
+            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your command");
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            try {
+                systemDialogOpen = true;
+                startActivityForResult(i, REQ_VOICE_INPUT);
+                logStt("system dialog opened");
+                emit("stt", "{\"state\":\"system\",\"wake\":false}");
+            } catch (ActivityNotFoundException e) {
+                systemDialogOpen = false;
+                setSystemSttPref(false);
+                logStt("no system voice input activity");
+                emit("stt", "{\"state\":\"error\",\"code\":7,\"wake\":false}");
+            } catch (Exception e) {
+                systemDialogOpen = false;
+                setSystemSttPref(false);
+                logStt("system dialog failed: " + e.getMessage());
+                emit("stt", "{\"state\":\"error\",\"code\":7,\"wake\":false}");
+            }
         });
     }
 
@@ -1358,6 +1578,14 @@ public class MainActivity extends Activity {
                 o.put("speaking", speaking);
                 o.put("wake", wakeWant);
                 o.put("listening", recognizing);
+                o.put("systemStt", systemStt);
+                o.put("engine", engineName);
+                try {
+                    AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                    o.put("micMute", am != null && am.isMicrophoneMute());
+                } catch (Exception e) {
+                    o.put("micMute", false);
+                }
                 return o.toString();
             } catch (Exception e) {
                 return "{}";
@@ -1379,6 +1607,23 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void pauseWake() { pauseWakeInternal(); }
+
+        @JavascriptInterface
+        public void setSystemStt(boolean on) {
+            runMain(() -> {
+                setSystemSttPref(on);
+                logStt("systemStt=" + on);
+            });
+        }
+
+        @JavascriptInterface
+        public String voiceLog() {
+            StringBuilder b = new StringBuilder();
+            synchronized (sttLog) {
+                for (String line : sttLog) b.append(line).append('\n');
+            }
+            return b.toString();
+        }
 
         @JavascriptInterface
         public void wake(boolean on) {

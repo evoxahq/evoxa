@@ -41,8 +41,8 @@ aapt2 link -o "$BUILD/base.apk" \
   --java "$BUILD/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 7 \
-  --version-name 1.6 \
+  --version-code 8 \
+  --version-name 1.7 \
   --auto-add-overlay
 
 echo "[3/6] compiling java"

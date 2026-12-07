@@ -5,8 +5,8 @@
 Evoxa is a native Android app with a custom HUD-style interface. It talks, listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (141 KB, signed, Android 8.0+)
-- **Release copy:** [`build/Evoxa-1.6.apk`](build/Evoxa-1.6.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (146 KB, signed, Android 8.0+)
+- **Release copy:** [`build/Evoxa-1.7.apk`](build/Evoxa-1.7.apk)
 
 ---
 
@@ -69,7 +69,8 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 - **Microphone permission:** tapping the mic requests access and starts listening automatically once allowed.
 - **Hands-free follow-up:** optional Voice setting that listens again after a spoken answer, so you can keep the conversation going. Says “Go ahead…” and stops after six turns or silence.
 - **Wake word:** long-press the mic button to arm it, then say **"Evoxa"** + your command. Long-press again to disable.
-- **Voice diagnostics:** the Voice panel reports microphone/speech-engine status and includes **Test microphone** and **Test voice**.
+- **Voice diagnostics:** the Voice panel reports microphone/speech-engine status and includes **Test microphone**, **Test voice** and **Copy voice log**.
+- **Phone voice input fallback:** if the embedded recognizer keeps returning "no match" (common on some vendor ROMs), Evoxa prefers the Google engine, retries once with minimal settings, then opens the phone's own voice-input screen automatically. You can also force this with **Voice → Phone voice input**.
 - **Background wake:** when armed, a low-priority foreground service keeps listening while Evoxa is backgrounded or the screen is off. A persistent notification shows when it is active.
 
 ### Control the phone
@@ -201,7 +202,8 @@ No contacts, SMS-reading, location, or background location access is requested. 
 
 ## Known limitations
 
-- **Voice input** uses Android's `SpeechRecognizer` engine. If tapping the mic does nothing, open **Voice** in settings and check the status line: install/enable the Google app or Speech Services, and allow microphone permission. The app now creates the recognizer on the UI thread, requests permission on first tap, retries busy/network errors, and reports specific failures instead of failing silently.
+- **Voice input** uses Android's `SpeechRecognizer` engine. If it never returns words, open **Voice** in settings and check the status line: install/enable the Google app or Speech Services, allow microphone permission, and try **Phone voice input**. Some ROMs ship a stub recognizer that always answers "no match"; Evoxa detects that pattern and hands the request to the phone's own voice screen instead of failing silently.
+- **Phone voice input** opens a separate Android voice screen, so hands-free follow-up and wake word stay on the embedded engine (or are skipped while the screen is open).
 - **Wake word** uses `SpeechRecognizer` in continuous restart mode. Battery use is noticeable; arm it when you need it. Recognition quality depends on the speech service installed on the phone.
 - **Built-in brain** is free and keyless but rate-limited to roughly one reply every 45 seconds and 100 replies/day per network. Add a free provider key for instant replies. It is text-only, so vision needs Gemini or an OpenRouter vision model.
 - **Vision** needs a vision-capable route (Gemini by default). A Groq-only setup with the default text model will decline image questions.

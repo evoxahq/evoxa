@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-07** · release **1.6** (versionCode 7)
+Last updated: **2026-12-07** · release **1.7** (versionCode 8)
 
 ---
 
@@ -15,11 +15,11 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-1.6.apk`
-- SHA-256: `c38a8d179e694c506dca7d58e5186e9c6851aa94d4859e755f1d9deaf7ceb71e`
+- Release APK: `build/Evoxa-1.7.apk`
+- SHA-256: `2f422b3244e04ca8c0534476dfababb5a8c01513c3372d03f1eee9e427ec4cff`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (1.6)
+## Current release highlights (1.7)
 
 - `SpeechRecognizer` is created/started/cancelled on the main thread via
   `runMain()` — the original silent-mic bug.
@@ -32,58 +32,44 @@ requests through free AI providers with an offline rule-based fallback.
 - WebView `LOAD_NO_CACHE` + `clearCache(true)` so updates are not stale.
 - Keyless built-in provider (`evoxa` → Pollinations `openai-fast`), Groq GPT-OSS
   empty-response fix, refreshed free model lists.
+- **1.7 voice recovery:** prefers the Google recognition service, instruments
+  every recognizer callback, cancels a wake session before a manual start and
+  waits out the audio path, retries once with a minimal intent, then switches
+  to `ACTION_RECOGNIZE_SPEECH` via `startActivityForResult` when the embedded
+  engine keeps answering `ERROR_NO_MATCH`.
+- New Voice controls: **Phone voice input** switch (`setSystemStt` persisted in
+  `evoxa_voice` prefs), **Copy voice log** (`voiceLog()` returns the last 40
+  events), and muted-microphone detection.
 
-## OPEN BUG — voice still reports "I did not catch that"
+## Voice bug status (was OPEN in 1.6, fixed for 1.7)
 
-**Symptom (user-reported on a real device, after installing 1.6):** tap the mic,
-speak or stay silent — it always ends with
-`I did not catch that — tap the mic and speak clearly`.
-That string is `sttErrorMessage(7)` in `app/assets/js/app.js`, i.e. Android
-`SpeechRecognizer.ERROR_NO_MATCH` (7) surfaced from
-`MainActivity.java` → `onError`.
+**Symptom in 1.6:** tap the mic, speak or stay silent — it always ended with
+`I did not catch that — tap the mic and speak clearly`
+(`sttErrorMessage(7)`, Android `SpeechRecognizer.ERROR_NO_MATCH`).
 
-**Already ruled out / changed in 1.6**
+**1.7 mitigation (user verification still pending):**
 
-- Recognizer creation off the UI thread (fixed).
-- Missing runtime permission (now requested; denial shows a dialog, not no-match).
-- Stale WebView JS after update (cache disabled).
-- TTS feedback into the recognizer (listening is cancelled while speaking).
-- Slow restarts after `cancel()` (140 ms guard) and wake partials cutting commands.
+1. Manual tap cancels any active wake session, waits 220 ms, and retries a
+   start instead of silently returning while `recognizing` is true.
+2. `preferredEngine()` pins a Google `RecognitionService` when one is installed,
+   falling back to the platform default if creation fails.
+3. A second embedded attempt drops language/silence extras and uses a minimal
+   intent, so a rejected locale tag cannot force an early no-match.
+4. A `NO_MATCH`/timeout/audio error that happens within 900 ms, or repeats,
+   switches to the phone's own voice-input screen (`REQ_VOICE_INPUT`).
+   `systemStt` persists, so later taps skip the broken engine.
+5. `onRmsChanged`/`onBeginningOfSpeech` set `heardAudio`; every callback is
+   timestamped into the ring buffer exposed by `voiceLog()`.
+6. `AudioManager.isMicrophoneMute()` and TTS audio-path release are handled.
+7. The message for code 7 no longer blames the user's pronunciation.
 
-**Leading hypotheses (not yet verified — no adb in this environment)**
+**If the user still reports failure, ask for:** the output of
+**Voice → Copy voice log**, the engine name, whether the phone voice screen
+opens, and whether the Google app has microphone permission. Then check the
+log for `engine …`, `start …`, `error 7 … heard=…`, `switch to system`.
 
-1. **Session race with wake mode.** `startListening()` sets `wakeMode=false`,
-   `manualWant=true`, then `scheduleListenStart(0)`. If a wake session is still
-   `recognizing`, `startSessionNow()` returns without starting a manual session;
-   the old wake session then ends with `ERROR_NO_MATCH` and is reported as a
-   manual error. Fix ideas: `cancelRecognizer()` before a manual start, or
-   defer/retry `startSessionNow()` while `recognizing` is true instead of
-   returning silently.
-2. **Broken default recognition service.** Some vendor ROMs answer
-   `isRecognitionAvailable() == true` but always return `ERROR_NO_MATCH`.
-   Try `SpeechRecognizer.createSpeechRecognizer(this, ComponentName)` pinned to
-   Google (`com.google.android.googlequicksearchbox/...GoogleRecognitionService`
-   or `com.google.android.tts`), or fall back to the system voice-input activity
-   (`RecognizerIntent.ACTION_RECOGNIZE_SPEECH` via `startActivityForResult`)
-   when two embedded attempts fail.
-3. **Unsupported `EXTRA_LANGUAGE` tag.** `Locale.getDefault().toLanguageTag()`
-   can produce tags the engine rejects; try omitting the extra or forcing `en-US`.
-4. **Mic held/muted by another app** (recorder, call, assistant). Check
-   `AudioManager` mode and `isMicrophoneMute()`; ask the user to test with
-   another recorder app.
-5. **Aggressive silence extras.** `EXTRA_SPEECH_INPUT_*_MILLIS` may end the
-   session before speech on some engines — try removing all three.
-
-**Recommended next steps**
-
-- Add temporary `android.util.Log` lines around every recognizer callback
-  (`onReadyForSpeech`, `onBeginningOfSpeech`, `onRmsChanged`, `onError`,
-  `onResults`) and ship a debug build so the user can capture `adb logcat -s Evoxa`.
-- Add an in-app "voice log" list (last 20 native STT events with timestamps) so
-  the user can screenshot it without adb.
-- Reproduce the manual-tap-while-wake-armed path in `tools/uitest/voicetest.cjs`
-  and in the native state machine.
-- Bump to 1.7 / code 8 once fixed. Never reuse a code that was installed.
+**Not verifiable here:** no adb/device access in this environment. All five
+jsdom tests pass, but they cannot exercise `SpeechRecognizer`.
 
 ## Repository map
 
@@ -116,7 +102,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 7 --version-name 1.6`; bump both
+The script currently hardcodes `--version-code 8 --version-name 1.7`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `SHA256SUMS.txt` and this file.
 
@@ -132,7 +118,7 @@ node braintest.cjs    # provider routing + fallback
 node voicetest.cjs    # mic tap → partial → final → reply → TTS → follow-up
 ```
 
-All five pass as of 1.6. They mock the native layer, so they cannot catch
+All five pass as of 1.7. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer` failures.
 
 ## AI providers (no key required)

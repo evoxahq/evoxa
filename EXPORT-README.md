@@ -1,7 +1,7 @@
 # Evoxa — complete project export
 
 Exported: 2026-12-07
-Current release: **Evoxa 1.6** (versionCode 7), signed APK `build/Evoxa-1.6.apk`
+Current release: **Evoxa 1.7** (versionCode 8), signed APK `build/Evoxa-1.7.apk`
 
 This archive is a full snapshot of the Evoxa project: Android source, WebView
 UI/assets, build toolchain, tests, docs, signing key, and every release APK.
@@ -16,8 +16,8 @@ evoxa/
 │   ├── assets/              WebView UI: index.html, js/, css/, fonts/
 │   └── src/ai/evoxa/app/    MainActivity.java, EvoxaService.java, ...
 ├── build/                   Built + signed APKs and install page
-│   ├── Evoxa.apk            Current build (1.6)
-│   ├── Evoxa-1.0..1.6.apk   Release history
+│   ├── Evoxa.apk            Current build (1.7)
+│   ├── Evoxa-1.0..1.7.apk   Release history
 │   ├── Evoxa-debug.apk      Debug build with diagnostics enabled
 │   └── install.html         Local download page
 ├── docs/NATIVE_API.md       Native bridge / JS API reference
@@ -34,11 +34,11 @@ evoxa/
 
 ## Release APK
 
-- File: `build/Evoxa-1.6.apk` (141 KB)
+- File: `build/Evoxa-1.7.apk` (146 KB)
 - Package: `ai.evoxa.app`
-- Version: 1.6 (code 7)
+- Version: 1.7 (code 8)
 - Min SDK: 26 (Android 8.0+), target SDK: 34
-- SHA-256: `c38a8d179e694c506dca7d58e5186e9c6851aa94d4859e755f1d9deaf7ceb71e`
+- SHA-256: `2f422b3244e04ca8c0534476dfababb5a8c01513c3372d03f1eee9e427ec4cff`
 - Signing certificate SHA-256:
   `F3:BF:69:D0:12:6C:A4:91:61:95:9C:A1:8A:18:2F:56:B7:C3:48:1E:B0:BF:73:DF:36:93:30:11:7F:15:6A:97`
 
@@ -56,7 +56,7 @@ cd evoxa
 ./tools/build.sh --debug    # debug   → build/Evoxa-debug.apk
 ```
 
-Bump the version in `tools/build.sh` (`--version-code` / `--version-name`)
+Bump the version in `tools/build.sh` and `app/AndroidManifest.xml` (`--version-code` / `--version-name`)
 and update `build/install.html` + `README.md` for each release.
 
 ## Tests
@@ -84,7 +84,9 @@ if you plan to distribute the app publicly; generate your own and re-sign.
 - Free AI stack: built-in keyless provider (`evoxa` via Pollinations) plus
   optional free keys for Gemini / OpenRouter / Groq / Mistral, with an offline
   deterministic fallback.
-- Voice uses Android `SpeechRecognizer` + TTS on the main thread. Voice input
-  needs the Google app / Speech Services and microphone permission.
+- Voice uses Android `SpeechRecognizer` + TTS on the main thread. If the
+  embedded engine keeps returning no match, Evoxa prefers the Google engine,
+  retries with minimal settings, and falls back to the phone voice-input screen
+  (`ACTION_RECOGNIZE_SPEECH`) or the **Phone voice input** switch.
 - Assets are packaged inside the APK; the WebView loads them from the local
   `https://` asset server and caching is disabled after updates.

@@ -123,6 +123,15 @@
       webStop();
     },
 
+    setSystemStt: function (on) {
+      if (Native) { call('setSystemStt', !!on); return; }
+    },
+
+    voiceLog: function () {
+      if (Native) return String(call('voiceLog') || '');
+      return '';
+    },
+
     openApp: function (q) {
       if (Native) return parse(call('openApp', String(q || '')));
       return { ok: false, error: 'App launch needs the Android build' };

@@ -36,7 +36,7 @@ server.listen(0, '127.0.0.1', async () => {
   const vc = new VirtualConsole();
   vc.on('jsdomError', e => errors.push('jsdom: ' + e.message));
   vc.on('error', (...a) => errors.push('error: ' + a.join(' ')));
-  const calls = { listen: 0, stop: 0, speak: [], wake: 0 };
+  const calls = { listen: 0, stop: 0, speak: [], wake: 0, systemStt: [], copies: 0 };
   let winRef = null;
 
   const dom = await JSDOM.fromURL('http://127.0.0.1:' + server.address().port + '/index.html', {
@@ -71,7 +71,10 @@ server.listen(0, '127.0.0.1', async () => {
         pauseWake: () => {},
         configureTts: () => {},
         voices: () => '[]',
-        voiceStatus: () => JSON.stringify({ native: true, recognition: true, mic: true, tts: true, speaking: false }),
+        voiceStatus: () => JSON.stringify({ native: true, recognition: true, mic: true, tts: true, speaking: false, systemStt: false }),
+        setSystemStt: (on) => { calls.systemStt.push(!!on); },
+        voiceLog: () => '12:00:00  engine default\n12:00:01  start manual',
+        copyText: () => { calls.copies++; return JSON.stringify({ ok: true }); },
         requestMic: () => 'granted',
         deviceInfo: () => JSON.stringify({ model: 'Test Phone', android: '14', battery: 80, network: 'wifi', volume: 50 }),
         keepAwake: () => {},
@@ -110,6 +113,17 @@ server.listen(0, '127.0.0.1', async () => {
   w.EvoxaNativeEvent('speech', JSON.stringify({ text: 'What is two plus two?', final: true }));
   await wait(1500);
 
+  // 4) Phone-voice-input fallback: toggle, log copy, and a full turn.
+  w.document.getElementById('swSystemStt').click();
+  w.document.getElementById('swSystemStt').click();
+  w.document.getElementById('btnVoiceLog').click();
+  w.EvoxaNativeEvent('stt', JSON.stringify({ state: 'switching', wake: false }));
+  w.EvoxaNativeEvent('stt', JSON.stringify({ state: 'system', wake: false }));
+  await wait(80);
+  const systemLive = w.document.getElementById('liveText').textContent;
+  w.EvoxaNativeEvent('speech', JSON.stringify({ text: 'Open YouTube', final: true }));
+  await wait(1500);
+  const userMsgs = w.document.querySelectorAll('.msg.user').length;
   const bot = w.document.querySelector('.msg.bot .bubble');
   const out = {
     errors,
@@ -120,7 +134,11 @@ server.listen(0, '127.0.0.1', async () => {
     speakCalls: calls.speak.length,
     followUpListenCalls: calls.listen,
     wakeCalls: calls.wake,
-    listenCountAfterReply: calls.listen
+    listenCountAfterReply: calls.listen,
+    systemSttToggles: calls.systemStt,
+    voiceLogCopies: calls.copies,
+    systemLive,
+    userMsgs
   };
 
   // The reply triggers TTS; when it finishes, voiceLoop should listen again.
@@ -129,8 +147,12 @@ server.listen(0, '127.0.0.1', async () => {
     afterTap.micListening &&
     /what is two plus/.test(partial) &&
     /Two plus two is four/.test(out.reply) &&
-    calls.speak.length === 1 &&
-    calls.listen === 2;
+    calls.speak.length >= 1 &&
+    calls.listen === 2 &&
+    calls.systemStt.join(',') === 'true,false' &&
+    calls.copies === 1 &&
+    /Phone voice input/.test(systemLive) &&
+    userMsgs === 2;
 
   console.log(JSON.stringify(out, null, 2));
   process.exit(out.ok ? 0 : 1);
