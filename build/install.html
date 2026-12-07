@@ -55,17 +55,18 @@
     <h1>EVOXA</h1>
     <p class="sub">PERSONAL INTELLIGENCE · FREE STACK</p>
 
-    <a class="dl" href="Evoxa-1.9.apk" download>Download Evoxa 1.9 APK</a>
-    <div class="meta">146 KB · Android 8.0+ · signed · version 1.9 (code 10)</div>
+    <a class="dl" href="Evoxa-2.0.apk" download>Download Evoxa 2.0 APK</a>
+    <div class="meta">150 KB · Android 8.0+ · signed · version 2.0 (code 11)</div>
 
     <div class="steps">
-      <b>WHAT'S NEW IN 1.9</b>
+      <b>WHAT'S NEW IN 2.0</b>
       <ol>
-        <li><b>Root cause of the no-match loop fixed.</b> Your voice log showed Evoxa was pinning Android System Intelligence (AIS) as the “Google” recognizer and sending it <code>EXTRA_LANGUAGE=en-IN</code>. AIS returned ERROR_NO_MATCH almost every time — and the “minimal” retry that omitted the language tag transcribed correctly.</li>
-        <li><b>Engine ranking.</b> Evoxa now prefers the Google app engine, then other Google/vendor engines, and uses AIS only as a last resort. The voice log lists every recognizer found and which one was chosen.</li>
-        <li><b>Default language by default.</b> The embedded recognizer no longer gets a hard-coded language tag on every start, so it uses the phone’s own configured language. The working minimal intent is now the first attempt, not a fallback.</li>
-        <li><b>Continuous mode can’t spin forever.</b> Each restart is counted; after ten empty/no-match turns it switches to the phone voice screen (or stops with a clear message if that is unavailable).</li>
-        <li><b>Continuous listening from 1.8</b> is included: one tap keeps listening after every answer, a second tap stops everything.</li>
+        <li><b>Interrupt by speaking.</b> While Evoxa is answering, just start talking — an echo-cancelled mic check hears you, stops the answer, and takes your words. A new <b>Interrupt by speaking</b> switch can turn this off.</li>
+        <li><b>STOP button.</b> A red STOP control appears whenever Evoxa is listening or speaking. One tap silences the answer, cancels the auto-listen, and returns to standby.</li>
+        <li><b>Tap the mic to interrupt.</b> A tap during an answer now stops the speech and reopens the mic instead of ending the session.</li>
+        <li><b>Background listening.</b> A continuous session keeps running when you leave the app, with an ongoing notification that has a <b>Stop</b> action. Wake word also keeps working in the background.</li>
+        <li><b>No orphaned loops.</b> Stop during a long answer (or press STOP from the notification) also suppresses the reply that was still being generated; the 10-dry-turn limit still switches to the phone voice screen.</li>
+        <li><b>Everything from 1.8–1.9 included:</b> continuous listening after one tap, engine ranking, default-language recognition, and the no-match recovery fixes.</li>
       </ol>
     </div>
 
@@ -75,7 +76,7 @@
         <li>Tap the download button above.</li>
         <li>When Chrome warns, choose <b>Download anyway</b>.</li>
         <li>Open the download and allow <b>Install unknown apps</b>.</li>
-        <li>Launch Evoxa. Tap the mic once and allow microphone access — it keeps listening until you tap the mic again. The built-in brain works with no key; add a free key later for faster replies.</li>
+        <li>Launch Evoxa. Tap the mic once and allow microphone access — it keeps listening until you tap the mic again or press STOP — and it keeps listening when the app is in the background. The built-in brain works with no key; add a free key later for faster replies.</li>
         <li>If the mic still fails, allow Microphone for the <b>Google</b> app in Android settings, or turn on <b>Voice → Phone voice input</b>.</li>
       </ol>
     </div>
@@ -83,13 +84,13 @@
     <div class="steps">
       <b>PROJECT EXPORT</b>
       <ol>
-        <li><a href="Evoxa-source-v1.9.zip" download>Source + all APKs (1.7 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
-        <li><a href="Evoxa-full-project-v1.9.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
+        <li><a href="Evoxa-source-v2.0.zip" download>Source + all APKs (1.9 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
+        <li><a href="Evoxa-full-project-v2.0.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
       </ol>
     </div>
 
     <div class="foot">
-      SHA-256<br><code>c501de1cf93488ad2b1b9984c60dbb57cdbbf1005d87d9dc06c18bf33b2709a4</code>
+      SHA-256<br><code>ed2984338dffc54aecff66843262338c08d3012d27eef77f400d53245844cbfe</code>
     </div>
   </main>
 </body>

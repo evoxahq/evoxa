@@ -6,7 +6,7 @@ Evoxa is a native Android app with a custom HUD-style interface. It talks, liste
 
 - **No subscription. No account. No tracking.**
 - **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (146 KB, signed, Android 8.0+)
-- **Release copy:** [`build/Evoxa-1.9.apk`](build/Evoxa-1.9.apk)
+- **Release copy:** [`build/Evoxa-2.0.apk`](build/Evoxa-2.0.apk)
 
 ---
 
@@ -65,7 +65,9 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 - Streaming chat with a live "reactor" orb that responds to your voice level.
 - Native Android **text-to-speech** (choose any installed voice, rate, pitch).
 - Native **speech recognition** with live partial results and automatic retry after transient errors.
-- **Tap once to talk continuously.** A single tap starts a hands-free session: after every spoken answer Evoxa listens again automatically, and silence just restarts the recognizer. Tap the mic again to stop (it also stops the current answer).
+- **Tap once to talk continuously.** A single tap starts a hands-free session: after every spoken answer Evoxa listens again automatically, and silence just restarts the recognizer.
+- **Interrupt any time.** Start speaking while Evoxa is answering and it stops to hear you (echo-cancelled barge-in, toggle in **Voice**). You can also tap the mic or the red **STOP** button.
+- **Works in the background.** A continuous session keeps listening when you leave the app, and the ongoing notification has a **Stop** action. Wake word runs in the background too.
 - **Microphone permission:** tapping the mic requests access and starts listening automatically once allowed.
 - **Hands-free follow-up:** optional Voice setting that listens again after a spoken answer, so you can keep the conversation going. Says “Go ahead…” and stops after six turns or silence.
 - **Wake word:** long-press the mic button to arm it, then say **"Evoxa"** + your command. Long-press again to disable.
@@ -123,7 +125,7 @@ app/
     MainActivity.java      WebView shell, TTS, continuous STT, intents,
                            alarms/reminders, streaming HTTP, JS bridge
     ReminderReceiver.java   Notification receiver for reminders
-    EvoxaService.java       Foreground service for background wake word
+    EvoxaService.java       Foreground service for background wake/continuous voice
     EvoxaA11yService.java   Optional YouTube skip-ad accessibility helper
   res/                      Adaptive launcher icon, theme, strings
   assets/
@@ -193,7 +195,7 @@ All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice te
 | `MODIFY_AUDIO_SETTINGS` | Volume and media control |
 | `QUERY_ALL_PACKAGES` | Find and launch installed apps by name |
 | `WAKE_LOCK` | Keep the session alive during actions |
-| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MICROPHONE` | Keep wake-word listening alive in the background |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MICROPHONE` | Keep wake-word and continuous voice sessions alive in the background |
 | `BIND_ACCESSIBILITY_SERVICE` (optional, user-enabled) | Tap YouTube's “Skip ad” button; only watches YouTube |
 
 No contacts, SMS-reading, location, or background location access is requested. SMS opens the composer only; Evoxa never sends silently.

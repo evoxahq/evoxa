@@ -131,6 +131,10 @@
       if (Native) { call('setContinuous', !!on); return; }
     },
 
+    setBargeIn: function (on) {
+      if (Native) { call('setBargeIn', !!on); return; }
+    },
+
     voiceLog: function () {
       if (Native) return String(call('voiceLog') || '');
       return '';

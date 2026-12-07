@@ -1,7 +1,7 @@
 # Evoxa — complete project export
 
 Exported: 2026-12-07
-Current release: **Evoxa 1.9** (versionCode 10), signed APK `build/Evoxa-1.9.apk`
+Current release: **Evoxa 2.0** (versionCode 11), signed APK `build/Evoxa-2.0.apk`
 
 This archive is a full snapshot of the Evoxa project: Android source, WebView
 UI/assets, build toolchain, tests, docs, signing key, and every release APK.
@@ -16,8 +16,8 @@ evoxa/
 │   ├── assets/              WebView UI: index.html, js/, css/, fonts/
 │   └── src/ai/evoxa/app/    MainActivity.java, EvoxaService.java, ...
 ├── build/                   Built + signed APKs and install page
-│   ├── Evoxa.apk            Current build (1.9)
-│   ├── Evoxa-1.0..1.9.apk   Release history
+│   ├── Evoxa.apk            Current build (2.0)
+│   ├── Evoxa-1.0..2.0.apk   Release history
 │   ├── Evoxa-debug.apk      Debug build with diagnostics enabled
 │   └── install.html         Local download page
 ├── docs/NATIVE_API.md       Native bridge / JS API reference
@@ -34,11 +34,11 @@ evoxa/
 
 ## Release APK
 
-- File: `build/Evoxa-1.9.apk` (146 KB)
+- File: `build/Evoxa-2.0.apk` (150 KB)
 - Package: `ai.evoxa.app`
-- Version: 1.9 (code 10)
+- Version: 2.0 (code 11)
 - Min SDK: 26 (Android 8.0+), target SDK: 34
-- SHA-256: `c501de1cf93488ad2b1b9984c60dbb57cdbbf1005d87d9dc06c18bf33b2709a4`
+- SHA-256: `ed2984338dffc54aecff66843262338c08d3012d27eef77f400d53245844cbfe`
 - Signing certificate SHA-256:
   `F3:BF:69:D0:12:6C:A4:91:61:95:9C:A1:8A:18:2F:56:B7:C3:48:1E:B0:BF:73:DF:36:93:30:11:7F:15:6A:97`
 
@@ -67,7 +67,7 @@ node run.cjs         # app boot + core UI
 node tooltest.cjs    # tool-call parsing
 node actiontest.cjs  # "open YouTube and play …" action resolution
 node braintest.cjs   # provider routing / fallbacks
-node voicetest.cjs   # tap → partials → reply → auto-listen → tap stop/restart
+node voicetest.cjs   # tap → reply → auto-listen → barge-in → STOP button
 ```
 
 `node_modules` is included, so the tests run offline.

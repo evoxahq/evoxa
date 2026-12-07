@@ -644,6 +644,25 @@ a { color: var(--accent-soft); text-decoration: none; }
   0% { transform: scale(0.9); opacity: 0.55; }
   100% { transform: scale(1.55); opacity: 0; }
 }
+.stop-btn {
+  position: fixed;
+  right: 16px;
+  bottom: calc(138px + var(--safe-bottom));
+  z-index: 70;
+  display: flex; align-items: center; gap: 6px;
+  height: 38px; padding: 0 15px;
+  border-radius: 19px;
+  border: 1px solid rgba(255, 92, 118, 0.55);
+  background: linear-gradient(160deg, rgba(255, 92, 118, 0.3), rgba(82, 8, 24, 0.94));
+  color: #ffe4ea;
+  font-family: var(--mono); font-size: 9px; letter-spacing: 0.2em;
+  box-shadow: 0 10px 28px -10px rgba(255, 60, 90, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(14px);
+  transition: transform 0.14s, filter 0.2s;
+}
+.stop-btn svg { width: 14px; height: 14px; }
+.stop-btn[hidden] { display: none; }
+.stop-btn:active { transform: scale(0.94); filter: brightness(1.1); }
 .dock-hint {
   text-align: center;
   font-family: var(--mono); font-size: 7.5px; letter-spacing: 0.18em;

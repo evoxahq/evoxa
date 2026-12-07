@@ -36,7 +36,7 @@ server.listen(0, '127.0.0.1', async () => {
   const vc = new VirtualConsole();
   vc.on('jsdomError', e => errors.push('jsdom: ' + e.message));
   vc.on('error', (...a) => errors.push('error: ' + a.join(' ')));
-  const calls = { listen: 0, stop: 0, speak: [], wake: 0, systemStt: [], continuous: [], copies: 0 };
+  const calls = { listen: 0, stop: 0, speak: [], wake: 0, systemStt: [], continuous: [], barge: [], copies: 0 };
   let winRef = null;
 
   const dom = await JSDOM.fromURL('http://127.0.0.1:' + server.address().port + '/index.html', {
@@ -74,6 +74,7 @@ server.listen(0, '127.0.0.1', async () => {
         voiceStatus: () => JSON.stringify({ native: true, recognition: true, mic: true, tts: true, speaking: false, systemStt: false }),
         setSystemStt: (on) => { calls.systemStt.push(!!on); },
         setContinuous: (on) => { calls.continuous.push(!!on); },
+        setBargeIn: (on) => { calls.barge.push(!!on); },
         voiceLog: () => '12:00:00  engine default\n12:00:01  start manual',
         copyText: () => { calls.copies++; return JSON.stringify({ ok: true }); },
         requestMic: () => 'granted',
@@ -153,8 +154,41 @@ server.listen(0, '127.0.0.1', async () => {
     micListening: w.document.getElementById('btnMic').classList.contains('listening')
   };
 
+  // 9) Barge-in: a mic tap while Evoxa is speaking interrupts the answer and
+  //    reopens the microphone without ending the session.
+  w.document.getElementById('btnMic').click();
+  await wait(80);
+  w.EvoxaNativeEvent('tts', JSON.stringify({ state: 'queued', chars: 20 }));
+  w.EvoxaNativeEvent('tts', JSON.stringify({ state: 'start' }));
+  await wait(40);
+  const stopShown = !w.document.getElementById('btnStop').hidden;
+  const beforeBarge = { listen: calls.listen, stop: calls.stop };
+  w.document.getElementById('btnMic').click();
+  await wait(80);
+  const barge = {
+    listenDelta: calls.listen - beforeBarge.listen,
+    stopDelta: calls.stop - beforeBarge.stop,
+    listening: w.document.getElementById('btnMic').classList.contains('listening'),
+    speaking: w.document.getElementById('btnMic').classList.contains('speaking'),
+    state: w.document.getElementById('stateText').textContent
+  };
+
+  // 10) The STOP button ends everything and hides itself.
+  w.document.getElementById('btnStop').click();
+  await wait(80);
+  const stopped = {
+    stopDelta: calls.stop - beforeBarge.stop,
+    listening: w.document.getElementById('btnMic').classList.contains('listening'),
+    stopHidden: w.document.getElementById('btnStop').hidden,
+    state: w.document.getElementById('stateText').textContent
+  };
+
   const out = {
     errors,
+    stopShown,
+    barge,
+    stopped,
+    bargeToggles: calls.barge,
     afterTap,
     partial,
     reply: bot ? bot.textContent : '',
@@ -170,7 +204,10 @@ server.listen(0, '127.0.0.1', async () => {
     userMsgs,
     afterStop,
     afterRestart,
-    finalStop
+    finalStop,
+    stopShown,
+    barge,
+    stopped
   };
 
   // One tap = continuous listening; each reply listens again; tapping stops.
@@ -185,14 +222,23 @@ server.listen(0, '127.0.0.1', async () => {
     afterStop.stopCalls === 1 &&
     afterRestart.listenCalls === 3 &&
     afterRestart.micListening === true &&
-    calls.continuous.join(',') === 'true,false,true,false' &&
+    calls.continuous.join(',') === 'true,false,true,false,true,true,false' &&
     calls.systemStt.join(',') === 'true,false' &&
     calls.copies === 1 &&
     /Phone voice input/.test(systemLive) &&
     userMsgs === 2 &&
     finalStop.micListening === false &&
     finalStop.stopCalls === 2 &&
-    calls.listen === 4;
+    stopShown === true &&
+    barge.listenDelta === 1 &&
+    barge.listening === true &&
+    barge.speaking === false &&
+    barge.state === 'LISTENING' &&
+    stopped.stopDelta === 1 &&
+    stopped.listening === false &&
+    stopped.stopHidden === true &&
+    calls.barge[0] === true &&
+    calls.listen === 6;
 
   console.log(JSON.stringify(out, null, 2));
   process.exit(out.ok ? 0 : 1);

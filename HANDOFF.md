@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-07** · release **1.9** (versionCode 10)
+Last updated: **2026-12-07** · release **2.0** (versionCode 11)
 
 ---
 
@@ -15,11 +15,11 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-1.9.apk`
-- SHA-256: `c501de1cf93488ad2b1b9984c60dbb57cdbbf1005d87d9dc06c18bf33b2709a4`
+- Release APK: `build/Evoxa-2.0.apk`
+- SHA-256: `ed2984338dffc54aecff66843262338c08d3012d27eef77f400d53245844cbfe`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (1.9)
+## Current release highlights (2.0)
 
 - `SpeechRecognizer` is created/started/cancelled on the main thread via
   `runMain()` — the original silent-mic bug.
@@ -55,6 +55,31 @@ requests through free AI providers with an offline rule-based fallback.
   recognizer (wake still gets short silence endpointing). Continuous restarts
   are counted (`continuousMisses`); after 10 empty/no-match turns it switches
   to the system voice screen instead of looping forever.
+- **2.0 hands-free control:**
+  - **Barge-in:** while TTS is playing, a native monitor reads
+    `VOICE_COMMUNICATION` (echo-cancelled) 50 ms frames. It learns the echo
+    floor for ~450 ms, then triggers when RMS stays above
+    `max(1500, floor*1.9+500)` for ~200 ms. Trigger stops TTS, emits
+    `tts stopped barge:true` + `stt bargein`, and starts listening. Toggle:
+    **Voice → Interrupt by speaking** (`setBargeIn`, persisted in JS settings
+    only). Only runs in a continuous session.
+  - **STOP button** (`#btnStop`, fixed red pill) is visible whenever continuous,
+    listening or speaking. `stopVoiceSession()` clears `S.continuous`, cancels
+    timers, stops TTS/listening, and resumes wake if armed. Stopping during a
+    reply sets `S.stopRequested`, so `send()` suppresses the pending speech.
+  - **Mic tap semantics:** tap while speaking = interrupt + reopen mic (keeps
+    the session); tap while listening/continuous = end session; tap otherwise =
+    start continuous. The native `startListening()` also stops TTS, so both
+    paths barge in.
+  - **Background:** `onPause` keeps recognition alive while
+    `continuousListen`; `setContinuous(true)` and every manual start call
+    `startContinuousService()` (mic-type foreground service). The notification
+    says “Evoxa is listening” and has a **Stop** action. `EvoxaService` broadcasts
+    `MainActivity.ACTION_STOP`; the activity's `stopRx` ends listening, stops
+    TTS and emits `idle`. JS timers allow follow-ups while `document.hidden`
+    when `S.continuous`.
+  - **Tests:** `voicetest.cjs` now covers tap → partial → reply → auto-listen →
+    tap stop → tap restart → system screen → barge-in tap → STOP button.
 
 ## Voice bug status (was OPEN in 1.6, fixed for 1.7)
 
@@ -125,7 +150,7 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
 | Path | Purpose |
 |---|---|
 | `app/src/ai/evoxa/app/MainActivity.java` | WebView host, JS bridge, STT/TTS, intents, HTTP |
-| `app/src/ai/evoxa/app/EvoxaService.java` | Foreground wake-word service |
+| `app/src/ai/evoxa/app/EvoxaService.java` | Foreground wake/continuous service (mic type, Stop action) |
 | `app/src/ai/evoxa/app/EvoxaA11yService.java` | Optional YouTube ad-skip accessibility service |
 | `app/src/ai/evoxa/app/{ReminderReceiver,ModelStore,…}.java` | Reminders, on-device model metadata |
 | `app/assets/js/app.js` | UI state machine, mic tap, voice loop, settings, chat |
@@ -151,7 +176,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 10 --version-name 1.9`; bump both
+The script currently hardcodes `--version-code 11 --version-name 2.0`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `SHA256SUMS.txt` and this file.
 
@@ -164,10 +189,10 @@ node run.cjs          # boot + core UI
 node tooltest.cjs     # tool-call parsing
 node actiontest.cjs   # YouTube/action resolution
 node braintest.cjs    # provider routing + fallback
-node voicetest.cjs    # tap → partial → reply → auto-listen → tap stop/restart
+node voicetest.cjs    # tap → reply → auto-listen → tap stop → barge-in → STOP
 ```
 
-All five pass as of 1.9. They mock the native layer, so they cannot catch
+All five pass as of 2.0. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer` failures.
 
 ## AI providers (no key required)

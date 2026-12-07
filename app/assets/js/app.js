@@ -24,6 +24,7 @@
     haptics: true,
     sound: true,
     voiceLoop: false,
+    bargeIn: true,
     userName: ''
   };
 
@@ -39,6 +40,7 @@
     listening: false,
     continuous: false,
     contFails: 0,
+    stopRequested: false,
     speaking: false,
     wakeOn: false,
     systemStt: false,
@@ -181,6 +183,8 @@
     var mic = $('btnMic');
     mic.classList.toggle('listening', state === 'listening' || state === 'wake');
     mic.classList.toggle('speaking', state === 'speaking');
+    var stop = $('btnStop');
+    if (stop) stop.hidden = !(S.continuous || state === 'listening' || state === 'speaking');
   }
 
   function setLive(text) { $('liveText').textContent = text || ''; }
@@ -795,7 +799,11 @@
     SFX.receive();
 
     var spoken = speechClean(fullVisible);
-    if (S.settings.speak && spoken) {
+    if (S.stopRequested) {
+      S.stopRequested = false;
+      setState(hasAnyKey() ? 'idle' : 'offline');
+      resumeWake();
+    } else if (S.settings.speak && spoken) {
       setTimeout(function () { speakText(fullVisible); }, 120);
     } else {
       setState(usedOffline ? 'offline' : 'idle');
@@ -815,6 +823,7 @@
     var image = S.pendingImage;
     if (!text && !image) return;
     if (S.busy) { toast('One moment — still working'); return; }
+    S.stopRequested = false;
     clearFollowTimer();
     S.voiceTurn = !!opts.voice;
     if (!opts.voice) S.followUps = 0;
@@ -909,6 +918,7 @@
     $('swSpeak').setAttribute('aria-checked', s.speak ? 'true' : 'false');
     $('swWake').setAttribute('aria-checked', s.wake ? 'true' : 'false');
     $('swVoiceLoop').setAttribute('aria-checked', s.voiceLoop ? 'true' : 'false');
+    if ($('swBargeIn')) $('swBargeIn').setAttribute('aria-checked', s.bargeIn === false ? 'false' : 'true');
     $('swHaptics').setAttribute('aria-checked', s.haptics ? 'true' : 'false');
     $('swSound').setAttribute('aria-checked', s.sound ? 'true' : 'false');
     $('voiceRate').value = s.rate;
@@ -1218,7 +1228,8 @@
 
   function canListenNow() {
     return !S.busy && !S.speaking && !S.listening &&
-      $('sheet').hidden && $('camera').hidden && !document.hidden;
+      $('sheet').hidden && $('camera').hidden &&
+      (!document.hidden || S.continuous);
   }
 
   function beginListening(followUp) {
@@ -1353,6 +1364,18 @@
       openModal('Microphone is off',
         'Android is blocking the microphone. Turn Mic access back on (swipe down from the top and tap the mic icon), then tap the mic in Evoxa.',
         'OK', null);
+    } else if (d.state === 'bargein') {
+      // The native barge-in detector heard the user over the answer.
+      S.speaking = false;
+      S.continuous = true;
+      S.contFails = 0;
+      S.voiceTurn = true;
+      $('btnMic').classList.remove('speaking');
+      $('btnMic').classList.add('listening');
+      $('btnMic').classList.remove('wake');
+      setState('listening');
+      setLive('Listening…');
+      armListenWatch();
     } else if (d.state === 'done') {
       if (!d.wake) { S.listening = false; clearListenWatch(); }
     } else if (d.state === 'empty') {
@@ -1377,9 +1400,11 @@
       setState('idle');
       toast('Allow microphone access to talk to Evoxa', true);
     } else if (d.state === 'idle') {
-      if (S.systemStt && S.continuous) {
+      if (d.stop || (S.systemStt && S.continuous)) {
         S.continuous = false;
         S.voiceTurn = false;
+        S.stopRequested = S.busy;
+        clearFollowTimer();
         if (B.setContinuous) B.setContinuous(false);
       }
       S.listening = false;
@@ -1467,7 +1492,12 @@
     if (!d) return;
     if (d.state === 'start' || d.state === 'queued') {
       S.speaking = true;
+      // Native cancels the recognizer before speaking, so the mic is no longer
+      // capturing. Tap-to-interrupt will open a fresh session.
+      S.listening = false;
+      clearListenWatch();
       setState('speaking');
+      $('btnMic').classList.remove('listening');
       $('btnMic').classList.add('speaking');
       if (S.wakeOn) { B.pauseWake(); S.wakeOn = false; $('btnMic').classList.remove('wake'); }
     } else if (d.state === 'done' || d.state === 'stopped' || d.state === 'error') {
@@ -1476,7 +1506,7 @@
       // If the user interrupted to talk, keep the listening UI instead of
       // snapping back to standby or re-arming the wake word.
       if (S.listening) return;
-      if (d.state === 'done' && startVoiceFollowUp()) return;
+      if (d.state === 'done' && !d.barge && startVoiceFollowUp()) return;
       setState(hasAnyKey() ? 'idle' : 'offline');
       resumeWake();
     } else if (d.state === 'unavailable') {
@@ -1505,30 +1535,51 @@
     }
   }
 
+  function stopVoiceSession(silent) {
+    var wasBusy = S.busy;
+    S.continuous = false;
+    S.contFails = 0;
+    S.followUps = 0;
+    S.voiceTurn = false;
+    S.stopRequested = wasBusy;
+    clearFollowTimer();
+    clearListenWatch();
+    if (B.setContinuous) B.setContinuous(false);
+    if (S.listening) B.stopListen();
+    if (S.speaking) {
+      B.stopSpeak();
+      S.speaking = false;
+      $('btnMic').classList.remove('speaking');
+    }
+    S.listening = false;
+    $('btnMic').classList.remove('listening');
+    $('btnMic').classList.remove('wake');
+    setLive('');
+    if (S.settings.wake) resumeWake();
+    else setState('idle');
+    if (!silent) toast('Stopped');
+  }
+
   function micTap() {
     haptic(10);
-    if (S.continuous || S.listening) {
-      S.continuous = false;
+    // While Evoxa is answering, a tap interrupts it and reopens the mic.
+    if (S.speaking) {
+      if (B.stopSpeak) B.stopSpeak();
+      S.speaking = false;
+      $('btnMic').classList.remove('speaking');
+      S.continuous = true;
       S.contFails = 0;
-      S.followUps = 0;
-      S.voiceTurn = false;
-      clearFollowTimer();
-      clearListenWatch();
-      if (B.setContinuous) B.setContinuous(false);
-      if (S.listening) B.stopListen();
-      if (S.speaking) {
-        B.stopSpeak();
-        S.speaking = false;
-        $('btnMic').classList.remove('speaking');
-      }
-      S.listening = false;
-      $('btnMic').classList.remove('listening');
-      $('btnMic').classList.remove('wake');
-      setState('idle');
-      setLive('');
+      S.voiceTurn = true;
+      S.stopRequested = false;
+      if (B.setContinuous) B.setContinuous(true);
+      setState('listening');
+      setLive('Listening…');
+      beginListening(true);
       return;
     }
+    if (S.continuous || S.listening) { stopVoiceSession(); return; }
     if (S.busy) { toast('Still working — one second'); return; }
+    S.stopRequested = false;
     S.continuous = true;
     S.contFails = 0;
     S.followUps = 0;
@@ -1977,6 +2028,18 @@
       else { clearFollowTimer(); toast('Hands-free follow-up off'); }
       haptic(8);
     });
+    $('swBargeIn').addEventListener('click', function () {
+      S.settings.bargeIn = !(S.settings.bargeIn !== false);
+      this.setAttribute('aria-checked', S.settings.bargeIn ? 'true' : 'false');
+      if (B.setBargeIn) B.setBargeIn(S.settings.bargeIn);
+      save();
+      toast(S.settings.bargeIn ? 'Speaking will interrupt Evoxa' : 'Interrupt-by-voice off');
+      haptic(8);
+    });
+    $('btnStop').addEventListener('click', function () {
+      haptic(14);
+      stopVoiceSession();
+    });
     $('swHaptics').addEventListener('click', function () {
       S.settings.haptics = !S.settings.haptics;
       this.setAttribute('aria-checked', S.settings.haptics ? 'true' : 'false');
@@ -2195,9 +2258,12 @@
     setClock();
     setInterval(setClock, 10000);
     B.configureTts({ voice: S.settings.voice, rate: S.settings.rate, pitch: S.settings.pitch });
+    if (B.setBargeIn) B.setBargeIn(S.settings.bargeIn !== false);
     B.keepAwake(true);
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && S.settings.wake && !S.busy && !S.speaking && !S.listening) {
+      if (!document.hidden && S.continuous && !S.listening && !S.speaking) {
+        beginListening(true);
+      } else if (!document.hidden && S.settings.wake && !S.busy && !S.speaking && !S.listening) {
         B.wake(true); S.wakeOn = true; setState('wake', 'WAKE WORD'); setLive('Say “Evoxa…”');
       }
     });

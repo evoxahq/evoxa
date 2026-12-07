@@ -35,7 +35,7 @@
     <div class="brand">
       <span class="brand-mark"><i></i></span>
       <span class="brand-name">EVOXA</span>
-      <span class="brand-ver">1.9</span>
+      <span class="brand-ver">2.0</span>
     </div>
     <div class="top-right">
       <span class="stat" id="netStat"><i></i><b id="netText">LINK</b></span>
@@ -137,7 +137,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5a3 3 0 0 0-3 3v.2a3.2 3.2 0 0 0-1.1 6.1A3.4 3.4 0 0 0 8 19.5h1M15 4.5a3 3 0 0 1 3 3v.2a3.2 3.2 0 0 1 1.1 6.1A3.4 3.4 0 0 1 16 19.5h-1"/><path d="M9 4.5v15M15 4.5v15M9 9h2M13 9h2M9 14h2M13 14h2"/></svg>
       </button>
     </div>
-    <div class="dock-hint" id="dockHint">Tap to speak · hold for wake word</div>
+    <button class="stop-btn" id="btnStop" aria-label="Stop listening and speaking" hidden>
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+      <small>STOP</small>
+    </button>
+    <div class="dock-hint" id="dockHint">Tap mic: keep talking · tap again or STOP to end</div>
   </footer>
 </div>
 
@@ -218,6 +222,10 @@
         <button class="switch" id="swVoiceLoop" role="switch" aria-checked="false"><i></i></button>
       </div>
       <div class="toggle-row">
+        <div><b>Interrupt by speaking</b><span>Talk over Evoxa's answer and it stops talking to hear you</span></div>
+        <button class="switch" id="swBargeIn" role="switch" aria-checked="true"><i></i></button>
+      </div>
+      <div class="toggle-row">
         <div><b>Phone voice input</b><span>Use the phone's own voice screen. Turn on if Evoxa says it cannot hear you</span></div>
         <button class="switch" id="swSystemStt" role="switch" aria-checked="false"><i></i></button>
       </div>
@@ -228,7 +236,7 @@
       <button class="btn ghost" id="btnTestVoice">Test voice</button>
       <button class="btn ghost" id="btnTestMic">Test microphone</button>
       <button class="btn ghost" id="btnVoiceLog">Copy voice log</button>
-      <div class="callout">Speech recognition uses your phone's engine. If it returns no words, Evoxa automatically switches to the phone's own voice screen (you can also turn that on above). Wake word uses the background service. Tap the mic once for continuous hands-free listening — it keeps listening after every answer until you tap the mic again to stop.</div>
+      <div class="callout">Speech recognition uses your phone's engine. If it returns no words, Evoxa automatically switches to the phone's own voice screen (you can also turn that on above). Wake word uses the background service. Tap the mic once for continuous hands-free listening — it keeps listening after every answer until you tap the mic again or press STOP. While Evoxa answers you can talk over it, tap the mic, or press STOP to interrupt. Listening continues when the app is in the background, with a notification to stop it.</div>
     </div>
 
     <div class="panel" data-panel="memory">
@@ -276,7 +284,7 @@
       <div class="section-head"><h3>About</h3></div>
       <div class="about">
         <div class="about-mark">E</div>
-        <div><b>Evoxa 1.9</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, and a built-in free brain — no key required. No subscription. No tracking.</p></div>
+        <div><b>Evoxa 2.0</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, and a built-in free brain — no key required. No subscription. No tracking.</p></div>
       </div>
       <button class="btn ghost" id="btnOnboard">Re-run setup</button>
     </div>

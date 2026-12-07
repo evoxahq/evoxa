@@ -21,7 +21,10 @@ import android.content.pm.ResolveInfo;
 import android.content.res.AssetManager;
 import android.graphics.Color;
 import android.hardware.camera2.CameraManager;
+import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
@@ -120,6 +123,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_MIC = 43;
     private static final int REQ_VOICE_INPUT = 44;
+    static final String ACTION_STOP = "ai.evoxa.app.STOP";
     private static final String VOICE_PREFS = "evoxa_voice";
     private static final String K_SYSTEM_STT = "system_stt";
 
@@ -130,8 +134,11 @@ public class MainActivity extends Activity {
     private int manualNoMatch = 0;
     private int startTries = 0;
     private boolean heardAudio = false;
-    private boolean continuousListen = false;
+    private volatile boolean continuousListen = false;
     private int continuousMisses = 0;
+    private volatile boolean bargeInEnabled = true;
+    private volatile boolean bargeMonitorRunning = false;
+    private volatile AudioRecord bargeRecord = null;
     private long sessionStartMs = 0L;
     private String engineName = "default";
     private final ArrayDeque<String> sttLog = new ArrayDeque<>();
@@ -145,6 +152,26 @@ public class MainActivity extends Activity {
     private final ExecutorService llmWork = Executors.newSingleThreadExecutor();
     private final AtomicLong llmSeq = new AtomicLong(0L);
     private BroadcastReceiver diagRx;
+
+    /** Notification "Stop" action: end listening and silence TTS immediately. */
+    private final BroadcastReceiver stopRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            runMain(() -> {
+                continuousListen = false;
+                continuousMisses = 0;
+                manualNoMatch = 0;
+                stopSpeechRecognitionInternal();
+                speakSeq++;
+                speaking = false;
+                lastUtteranceId = "";
+                stopBargeMonitor();
+                if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+                emit("tts", "{\"state\":\"stopped\"}");
+                emit("stt", "{\"state\":\"idle\",\"stop\":true}");
+                logStt("stopped from notification");
+            });
+        }
+    };
 
     private final ModelDownloader.Listener modelListener = new ModelDownloader.Listener() {
         @Override
@@ -204,6 +231,14 @@ public class MainActivity extends Activity {
         llm = EngineFactory.create(this, modelStore);
         modelDownloader = new ModelDownloader(this, modelStore, modelListener);
         registerDiagReceiver();
+        try {
+            IntentFilter stopFilter = new IntentFilter(ACTION_STOP);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(stopRx, stopFilter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(stopRx, stopFilter);
+            }
+        } catch (Exception ignored) { }
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -367,7 +402,7 @@ public class MainActivity extends Activity {
         // Keep wake-word listening alive in the background via the foreground
         // service. Manual listening still stops normally, except while a
         // permission prompt or the system voice screen is on top of us.
-        if (!wakeWant && !pendingMicStart && !pendingWakeStart && !systemDialogOpen) {
+        if (!wakeWant && !continuousListen && !pendingMicStart && !pendingWakeStart && !systemDialogOpen) {
             stopSpeechRecognition();
         }
         super.onPause();
@@ -382,6 +417,8 @@ public class MainActivity extends Activity {
             }
             diagRx = null;
         }
+        try { unregisterReceiver(stopRx); } catch (Exception ignored) { }
+        stopBargeMonitor();
         if (modelDownloader != null) modelDownloader.cancel();
         if (llm != null) {
             try {
@@ -441,20 +478,24 @@ public class MainActivity extends Activity {
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) {
                         if (!id.equals(lastUtteranceId)) return;
+                        startBargeMonitor();
                         emit("tts", "{\"state\":\"start\"}");
                     }
                     @Override public void onDone(String id) {
                         if (!id.equals(lastUtteranceId)) return;
+                        stopBargeMonitor();
                         speaking = false;
                         emit("tts", "{\"state\":\"done\"}");
                     }
                     @Override public void onError(String id) {
                         if (!id.equals(lastUtteranceId)) return;
+                        stopBargeMonitor();
                         speaking = false;
                         emit("tts", "{\"state\":\"error\"}");
                     }
                     @Override public void onStop(String id, boolean interrupted) {
                         if (!id.equals(lastUtteranceId)) return;
+                        stopBargeMonitor();
                         speaking = false;
                         emit("tts", "{\"state\":\"stopped\"}");
                     }
@@ -462,6 +503,104 @@ public class MainActivity extends Activity {
             } else {
                 emit("tts", "{\"state\":\"unavailable\"}");
             }
+        });
+    }
+
+    /**
+     * Listens through the echo-cancelled voice-communication input while TTS is
+     * speaking. A sustained loud signal that is clearly above the residual echo
+     * floor means the user started talking over the answer: stop TTS and take
+     * the turn. Everything is best-effort; if AudioRecord is unavailable the
+     * feature silently disables itself.
+     */
+    private void startBargeMonitor() {
+        if (!bargeInEnabled || systemStt || !hasMic() || !continuousListen) return;
+        if (bargeMonitorRunning) return;
+        bargeMonitorRunning = true;
+        Thread t = new Thread(() -> {
+            final int rate = 16000;
+            AudioRecord rec = null;
+            try {
+                int min = AudioRecord.getMinBufferSize(rate,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                int bufSize = Math.max(min, rate / 5 * 2);
+                rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        rate, AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT, bufSize);
+                if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                    logStt("barge-in unavailable");
+                    return;
+                }
+                bargeRecord = rec;
+                rec.startRecording();
+                short[] frame = new short[800]; // 50 ms
+                double floor = 0;
+                int floorFrames = 0;
+                int loudFrames = 0;
+                long started = SystemClock.elapsedRealtime();
+                while (bargeMonitorRunning && speaking) {
+                    int n = rec.read(frame, 0, frame.length);
+                    if (n <= 0) { Thread.sleep(30); continue; }
+                    double sum = 0;
+                    for (int i = 0; i < n; i++) {
+                        double v = frame[i];
+                        sum += v * v;
+                    }
+                    double rms = Math.sqrt(sum / Math.max(1, n));
+                    if (floorFrames < 10) {
+                        floor = (floor * floorFrames + rms) / (++floorFrames);
+                        continue;
+                    }
+                    // Give the first third of a second to settle after TTS starts.
+                    if (SystemClock.elapsedRealtime() - started < 450) continue;
+                    double threshold = Math.max(1500, floor * 1.9 + 500);
+                    if (rms > threshold) {
+                        loudFrames++;
+                        if (loudFrames >= 4) { // ~200 ms of continuous voice
+                            logStt("barge-in detected rms=" + (int) rms
+                                    + " floor=" + (int) floor);
+                            triggerBargeIn();
+                            return;
+                        }
+                    } else {
+                        loudFrames = 0;
+                        // Slowly track the room / echo floor.
+                        floor = floor * 0.97 + rms * 0.03;
+                    }
+                }
+            } catch (Exception e) {
+                logStt("barge-in error: " + e.getMessage());
+            } finally {
+                try { if (rec != null) rec.stop(); } catch (Exception ignored) { }
+                try { if (rec != null) rec.release(); } catch (Exception ignored) { }
+                bargeRecord = null;
+                bargeMonitorRunning = false;
+            }
+        }, "evoxa-barge");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void stopBargeMonitor() {
+        bargeMonitorRunning = false;
+        AudioRecord rec = bargeRecord;
+        if (rec != null) {
+            try { rec.stop(); } catch (Exception ignored) { }
+        }
+    }
+
+    private void triggerBargeIn() {
+        runMain(() -> {
+            if (!speaking) return;
+            bargeMonitorRunning = false;
+            speakSeq++;
+            speaking = false;
+            lastUtteranceId = "";
+            if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+            continuousListen = true;
+            emit("tts", "{\"state\":\"stopped\",\"barge\":true}");
+            emit("stt", "{\"state\":\"bargein\",\"wake\":false}");
+            startListening();
         });
     }
 
@@ -882,8 +1021,10 @@ public class MainActivity extends Activity {
             listenRetries = 0;
             manualNoMatch = 0;
             startTries = 0;
+            if (continuousListen) startContinuousService();
             boolean wasSpeaking = speaking;
             if (speaking) {
+                stopBargeMonitor();
                 speakSeq++;
                 speaking = false;
                 lastUtteranceId = "";
@@ -989,9 +1130,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void startContinuousService() {
+        try {
+            Intent i = new Intent(this, EvoxaService.class);
+            i.putExtra("continuous", true);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+            else startService(i);
+        } catch (Exception ignored) { }
+    }
+
     private void startWakeService() {
         try {
             Intent i = new Intent(this, EvoxaService.class);
+            i.putExtra("continuous", false);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
             else startService(i);
         } catch (Exception ignored) { }
@@ -1034,6 +1185,7 @@ public class MainActivity extends Activity {
     }
 
     private void stopSpeechRecognitionInternal() {
+        stopBargeMonitor();
         wakeWant = false;
         wakeMode = false;
         manualWant = false;
@@ -1577,6 +1729,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void stopSpeaking() {
+            stopBargeMonitor();
             speakSeq++;
             speaking = false;
             lastUtteranceId = "";
@@ -1638,6 +1791,7 @@ public class MainActivity extends Activity {
                 o.put("listening", recognizing);
                 o.put("systemStt", systemStt);
                 o.put("continuous", continuousListen);
+                o.put("bargeIn", bargeInEnabled);
                 o.put("engine", engineName);
                 try {
                     AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -1679,10 +1833,24 @@ public class MainActivity extends Activity {
         public void setContinuous(boolean on) {
             runMain(() -> {
                 continuousListen = on;
-                if (on) continuousMisses = 0;
-                else manualNoMatch = 0;
+                if (on) {
+                    continuousMisses = 0;
+                    startContinuousService();
+                } else {
+                    manualNoMatch = 0;
+                    stopBargeMonitor();
+                    if (wakeWant) startWakeService();
+                    else stopWakeService();
+                }
                 logStt("continuous=" + on);
             });
+        }
+
+        @JavascriptInterface
+        public void setBargeIn(boolean on) {
+            bargeInEnabled = on;
+            if (!on) stopBargeMonitor();
+            logStt("bargeIn=" + on);
         }
 
         @JavascriptInterface
