@@ -6,7 +6,7 @@ Evoxa is a native Android app with a custom HUD-style interface. It talks, liste
 
 - **No subscription. No account. No tracking.**
 - **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (146 KB, signed, Android 8.0+)
-- **Release copy:** [`build/Evoxa-1.8.apk`](build/Evoxa-1.8.apk)
+- **Release copy:** [`build/Evoxa-1.9.apk`](build/Evoxa-1.9.apk)
 
 ---
 
@@ -202,7 +202,7 @@ No contacts, SMS-reading, location, or background location access is requested. 
 
 ## Known limitations
 
-- **Voice input** uses Android's `SpeechRecognizer` engine. If it never returns words, open **Voice** in settings and check the status line: install/enable the Google app or Speech Services, allow microphone permission, and try **Phone voice input**. Some ROMs ship a stub recognizer that always answers "no match"; Evoxa detects that pattern and hands the request to the phone's own voice screen instead of failing silently.
+- **Voice input** uses Android's `SpeechRecognizer` engine. Evoxa ranks available engines (Google app first, AIS last) and uses the phone's default language instead of forcing a locale tag, which caused the Android System Intelligence engine to answer "no match". If it still never returns words, open **Voice** and use **Copy voice log** or **Phone voice input**.
 - **Phone voice input** opens a separate Android voice screen, so hands-free follow-up and wake word stay on the embedded engine (or are skipped while the screen is open).
 - **Wake word** uses `SpeechRecognizer` in continuous restart mode. Battery use is noticeable; arm it when you need it. Recognition quality depends on the speech service installed on the phone.
 - **Built-in brain** is free and keyless but rate-limited to roughly one reply every 45 seconds and 100 replies/day per network. Add a free provider key for instant replies. It is text-only, so vision needs Gemini or an OpenRouter vision model.

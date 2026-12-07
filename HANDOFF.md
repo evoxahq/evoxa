@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-07** · release **1.8** (versionCode 9)
+Last updated: **2026-12-07** · release **1.9** (versionCode 10)
 
 ---
 
@@ -15,11 +15,11 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-1.8.apk`
-- SHA-256: `a4d573ca6415d2a667f78535e5b0edd029f1fee99548970c300606391ec24ed6`
+- Release APK: `build/Evoxa-1.9.apk`
+- SHA-256: `c501de1cf93488ad2b1b9984c60dbb57cdbbf1005d87d9dc06c18bf33b2709a4`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (1.8)
+## Current release highlights (1.9)
 
 - `SpeechRecognizer` is created/started/cancelled on the main thread via
   `runMain()` — the original silent-mic bug.
@@ -46,6 +46,15 @@ requests through free AI providers with an offline rule-based fallback.
   (set via `setContinuous`) keeps ordinary silence in the embedded engine
   instead of escalating to the system dialog; three consecutive JS-level
   failures bound the loop. Works with the phone voice screen too.
+- **1.9 device-log fix:** the user's log showed the pinned engine was
+  `com.google.android.as/...AiAiSpeechRecognitionService` (Android System
+  Intelligence) and every full intent sent `EXTRA_LANGUAGE=en-IN`; the
+  minimal retry without that extra transcribed correctly. 1.9 ranks engines
+  (Google app 100, Google TTS 80, other Google 60, vendor 40, AIS 10), logs
+  every recognizer found, and no longer sends any language tag to the embedded
+  recognizer (wake still gets short silence endpointing). Continuous restarts
+  are counted (`continuousMisses`); after 10 empty/no-match turns it switches
+  to the system voice screen instead of looping forever.
 
 ## Voice bug status (was OPEN in 1.6, fixed for 1.7)
 
@@ -76,6 +85,40 @@ log for `engine …`, `start …`, `error 7 … heard=…`, `switch to system`.
 
 **Not verifiable here:** no adb/device access in this environment. All five
 jsdom tests pass, but they cannot exercise `SpeechRecognizer`.
+
+## Device log analysis (1.9)
+
+The user's 1.8 voice log (2026-12-07 20:05–20:06) showed:
+
+```
+engine com.google.android.as/...AiAiSpeechRecognitionService
+start manual lang=en-IN
+error 7 manual heard=false ms=2316
+retry embedded
+start manual lang=en-IN minimal
+results 9 chars manual          <- minimal intent worked
+...
+start manual lang=en-IN
+error 7 manual heard=true ms=1404
+continuous restart
+```
+
+Conclusions:
+
+1. `preferredEngine()` picked AIS, not the Google app, because it returned the
+   first package containing `google`. AIS is flaky for `SpeechRecognizer`.
+2. The full intent always included `EXTRA_LANGUAGE=en-IN`; every successful
+   transcription came from the minimal retry that omitted it. The AIS engine
+   was rejecting/mishandling the tag.
+3. Continuous mode was resetting `manualNoMatch` on every follow-up
+   `startListening()`, so the "two failures then system dialog" escalation never
+   fired. That is why the log shows endless embedded restarts.
+4. The 34 s gap after a transcript is the free-brain reply/TTS, not the mic.
+
+1.9 changes: ranked engines + full recognizer list in the log, no language tag
+on embedded starts, minimal intent is the default, and `continuousMisses`
+escalates to the system voice screen after 10 dry turns. If the user reports
+again, ask for a fresh **Copy voice log** — it now starts with `recognizers …`.
 
 ## Repository map
 
@@ -108,7 +151,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 9 --version-name 1.8`; bump both
+The script currently hardcodes `--version-code 10 --version-name 1.9`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `SHA256SUMS.txt` and this file.
 
@@ -124,7 +167,7 @@ node braintest.cjs    # provider routing + fallback
 node voicetest.cjs    # tap → partial → reply → auto-listen → tap stop/restart
 ```
 
-All five pass as of 1.8. They mock the native layer, so they cannot catch
+All five pass as of 1.9. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer` failures.
 
 ## AI providers (no key required)

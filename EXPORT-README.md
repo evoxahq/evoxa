@@ -1,7 +1,7 @@
 # Evoxa — complete project export
 
 Exported: 2026-12-07
-Current release: **Evoxa 1.8** (versionCode 9), signed APK `build/Evoxa-1.8.apk`
+Current release: **Evoxa 1.9** (versionCode 10), signed APK `build/Evoxa-1.9.apk`
 
 This archive is a full snapshot of the Evoxa project: Android source, WebView
 UI/assets, build toolchain, tests, docs, signing key, and every release APK.
@@ -16,8 +16,8 @@ evoxa/
 │   ├── assets/              WebView UI: index.html, js/, css/, fonts/
 │   └── src/ai/evoxa/app/    MainActivity.java, EvoxaService.java, ...
 ├── build/                   Built + signed APKs and install page
-│   ├── Evoxa.apk            Current build (1.8)
-│   ├── Evoxa-1.0..1.8.apk   Release history
+│   ├── Evoxa.apk            Current build (1.9)
+│   ├── Evoxa-1.0..1.9.apk   Release history
 │   ├── Evoxa-debug.apk      Debug build with diagnostics enabled
 │   └── install.html         Local download page
 ├── docs/NATIVE_API.md       Native bridge / JS API reference
@@ -34,11 +34,11 @@ evoxa/
 
 ## Release APK
 
-- File: `build/Evoxa-1.8.apk` (146 KB)
+- File: `build/Evoxa-1.9.apk` (146 KB)
 - Package: `ai.evoxa.app`
-- Version: 1.8 (code 9)
+- Version: 1.9 (code 10)
 - Min SDK: 26 (Android 8.0+), target SDK: 34
-- SHA-256: `a4d573ca6415d2a667f78535e5b0edd029f1fee99548970c300606391ec24ed6`
+- SHA-256: `c501de1cf93488ad2b1b9984c60dbb57cdbbf1005d87d9dc06c18bf33b2709a4`
 - Signing certificate SHA-256:
   `F3:BF:69:D0:12:6C:A4:91:61:95:9C:A1:8A:18:2F:56:B7:C3:48:1E:B0:BF:73:DF:36:93:30:11:7F:15:6A:97`
 

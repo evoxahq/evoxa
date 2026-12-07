@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
     private int startTries = 0;
     private boolean heardAudio = false;
     private boolean continuousListen = false;
+    private int continuousMisses = 0;
     private long sessionStartMs = 0L;
     private String engineName = "default";
     private final ArrayDeque<String> sttLog = new ArrayDeque<>();
@@ -523,19 +524,40 @@ public class MainActivity extends Activity {
         else main.post(r);
     }
 
-    /** Some ROMs expose a stub recognition service as the default; prefer the
-     *  Google engine when it is present, because it actually returns text. */
+    /** Some ROMs expose Android System Intelligence (AIS) as the default
+     *  recognition service and it frequently answers ERROR_NO_MATCH. Prefer the
+     *  Google app engine when installed, then other engines, and only fall back
+     *  to AIS when it is the only recognizer on the phone. */
     private ComponentName preferredEngine() {
+        ComponentName best = null;
+        int bestScore = -1;
+        StringBuilder seen = new StringBuilder();
         try {
             List<ResolveInfo> services = getPackageManager().queryIntentServices(
                     new Intent(RecognitionService.SERVICE_INTERFACE), 0);
             for (ResolveInfo ri : services) {
                 if (ri.serviceInfo == null || ri.serviceInfo.packageName == null) continue;
-                if (!ri.serviceInfo.packageName.contains("google")) continue;
-                return new ComponentName(ri.serviceInfo.packageName, ri.serviceInfo.name);
+                String pkg = ri.serviceInfo.packageName;
+                String name = ri.serviceInfo.name;
+                if (name == null) continue;
+                int score;
+                if (pkg.equals("com.google.android.googlequicksearchbox")) score = 100;
+                else if (pkg.equals("com.google.android.tts")) score = 80;
+                else if (pkg.contains("google") && !pkg.equals("com.google.android.as")) score = 60;
+                else if (!pkg.contains("google")) score = 40;
+                else score = 10; // com.google.android.as (AIS)
+                if (seen.length() > 0) seen.append(", ");
+                seen.append(pkg).append('/').append(name).append('=').append(score);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = new ComponentName(pkg, name);
+                }
             }
-        } catch (Exception ignored) { }
-        return null;
+        } catch (Exception e) {
+            logStt("recognizer query failed: " + e.getMessage());
+        }
+        logStt("recognizers " + (seen.length() == 0 ? "none" : seen));
+        return best;
     }
 
     private void logStt(String msg) {
@@ -649,10 +671,20 @@ public class MainActivity extends Activity {
                 if (manualWant && !speaking) {
                     boolean silenceEnd = error == SpeechRecognizer.ERROR_NO_MATCH
                             || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
-                    if (continuousListen && silenceEnd && heardAudio && !systemStt) {
-                        // The engine heard the room but the user paused. Keep the
-                        // hands-free session open instead of ending the turn.
-                        logStt("continuous restart");
+                    if (continuousListen && silenceEnd && heardAudio) {
+                        // The engine heard the room but produced no words. Keep
+                        // the session open, but do not loop forever on a service
+                        // that can never transcribe this phone.
+                        continuousMisses++;
+                        if (!systemStt && continuousMisses >= 10) {
+                            continuousMisses = 0;
+                            setSystemSttPref(true);
+                            logStt("continuous miss limit -> system voice input");
+                            emit("stt", "{\"state\":\"switching\",\"wake\":false}");
+                            launchSystemVoiceInput();
+                            return;
+                        }
+                        logStt("continuous restart #" + continuousMisses);
                         emit("stt", "{\"state\":\"listening\",\"wake\":false}");
                         scheduleListenStart(250);
                         return;
@@ -702,6 +734,7 @@ public class MainActivity extends Activity {
                 logStt("results " + (text == null ? 0 : text.length()) + " chars"
                         + (wakeMode ? " wake" : " manual"));
                 if (text != null && !text.trim().isEmpty()) {
+                    continuousMisses = 0;
                     if (wakeMode) {
                         if (matchesWake(text)) {
                             handleWakeTranscript(text);
@@ -719,7 +752,16 @@ public class MainActivity extends Activity {
                     scheduleWakeRestart(350);
                 } else if (!wakeMode) {
                     if (continuousListen) {
-                        logStt("continuous empty result");
+                        continuousMisses++;
+                        if (!systemStt && continuousMisses >= 10) {
+                            continuousMisses = 0;
+                            setSystemSttPref(true);
+                            logStt("continuous empty limit -> system voice input");
+                            emit("stt", "{\"state\":\"switching\",\"wake\":false}");
+                            launchSystemVoiceInput();
+                            return;
+                        }
+                        logStt("continuous empty result #" + continuousMisses);
                         manualWant = true;
                         emit("stt", "{\"state\":\"listening\",\"wake\":false}");
                         scheduleListenStart(250);
@@ -920,12 +962,9 @@ public class MainActivity extends Activity {
         try {
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            String lang = languageTag();
-            boolean minimal = !wakeMode && manualNoMatch > 0;
-            if (!minimal) {
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
-                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, wakeMode ? 950 : 1400);
-                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, wakeMode ? 650 : 1000);
+            if (wakeMode) {
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 950);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650);
                 i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 650);
             }
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
@@ -937,8 +976,7 @@ public class MainActivity extends Activity {
             recognizer.startListening(i);
             recognizing = true;
             startTries = 0;
-            logStt("start " + (wakeMode ? "wake" : "manual") + " lang=" + lang
-                    + (minimal ? " minimal" : ""));
+            logStt("start " + (wakeMode ? "wake" : "manual") + " lang=default");
             emit("stt", "{\"state\":\"listening\",\"wake\":" + wakeMode + "}");
         } catch (Exception e) {
             recognizing = false;
@@ -1641,7 +1679,8 @@ public class MainActivity extends Activity {
         public void setContinuous(boolean on) {
             runMain(() -> {
                 continuousListen = on;
-                if (!on) manualNoMatch = 0;
+                if (on) continuousMisses = 0;
+                else manualNoMatch = 0;
                 logStt("continuous=" + on);
             });
         }

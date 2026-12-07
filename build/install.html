@@ -55,18 +55,17 @@
     <h1>EVOXA</h1>
     <p class="sub">PERSONAL INTELLIGENCE · FREE STACK</p>
 
-    <a class="dl" href="Evoxa-1.8.apk" download>Download Evoxa 1.8 APK</a>
-    <div class="meta">146 KB · Android 8.0+ · signed · version 1.8 (code 9)</div>
+    <a class="dl" href="Evoxa-1.9.apk" download>Download Evoxa 1.9 APK</a>
+    <div class="meta">146 KB · Android 8.0+ · signed · version 1.9 (code 10)</div>
 
     <div class="steps">
-      <b>WHAT'S NEW IN 1.8</b>
+      <b>WHAT'S NEW IN 1.9</b>
       <ol>
-        <li><b>Tap once, talk continuously.</b> A single mic tap now starts a hands-free conversation session: after every answer Evoxa listens again automatically, no second tap needed.</li>
-        <li><b>Tap again to stop.</b> One more tap ends the session immediately — it also stops the current spoken answer.</li>
-        <li><b>Pauses don’t end the session.</b> If you go quiet, the recognizer restarts silently instead of dropping you back to standby. The 12-second watchdog now restarts continuous sessions rather than closing them.</li>
-        <li><b>Bounded failures.</b> Three consecutive engine failures stop the loop with a clear message, so a broken recognizer cannot spin forever.</li>
-        <li><b>Works with the phone voice screen too.</b> Continuous mode reopens the phone's own voice input after each answer when the embedded engine is unavailable.</li>
-        <li><b>All 1.7 fixes included:</b> Google-engine preference, wake/manual race fix, no-match fallback, Phone voice input switch and Copy voice log.</li>
+        <li><b>Root cause of the no-match loop fixed.</b> Your voice log showed Evoxa was pinning Android System Intelligence (AIS) as the “Google” recognizer and sending it <code>EXTRA_LANGUAGE=en-IN</code>. AIS returned ERROR_NO_MATCH almost every time — and the “minimal” retry that omitted the language tag transcribed correctly.</li>
+        <li><b>Engine ranking.</b> Evoxa now prefers the Google app engine, then other Google/vendor engines, and uses AIS only as a last resort. The voice log lists every recognizer found and which one was chosen.</li>
+        <li><b>Default language by default.</b> The embedded recognizer no longer gets a hard-coded language tag on every start, so it uses the phone’s own configured language. The working minimal intent is now the first attempt, not a fallback.</li>
+        <li><b>Continuous mode can’t spin forever.</b> Each restart is counted; after ten empty/no-match turns it switches to the phone voice screen (or stops with a clear message if that is unavailable).</li>
+        <li><b>Continuous listening from 1.8</b> is included: one tap keeps listening after every answer, a second tap stops everything.</li>
       </ol>
     </div>
 
@@ -84,13 +83,13 @@
     <div class="steps">
       <b>PROJECT EXPORT</b>
       <ol>
-        <li><a href="Evoxa-source-v1.8.zip" download>Source + all APKs (1.6 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
-        <li><a href="Evoxa-full-project-v1.8.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
+        <li><a href="Evoxa-source-v1.9.zip" download>Source + all APKs (1.7 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
+        <li><a href="Evoxa-full-project-v1.9.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
       </ol>
     </div>
 
     <div class="foot">
-      SHA-256<br><code>a4d573ca6415d2a667f78535e5b0edd029f1fee99548970c300606391ec24ed6</code>
+      SHA-256<br><code>c501de1cf93488ad2b1b9984c60dbb57cdbbf1005d87d9dc06c18bf33b2709a4</code>
     </div>
   </main>
 </body>
