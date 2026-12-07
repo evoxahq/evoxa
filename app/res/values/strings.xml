@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Evoxa</string>
     <string name="app_tagline">Your intelligence, amplified.</string>
-    <string name="a11y_description">Lets Evoxa tap the YouTube “Skip ad” button for you. It only watches YouTube and never reads or sends screen content anywhere.</string>
+    <string name="a11y_description">Lets Evoxa tap YouTube’s “Skip ad” button and the Send button in a WhatsApp chat it just opened for you. It only watches those apps and never reads or sends screen content anywhere.</string>
 
     <!-- On-device model: download flow (copy: Writer) -->
     <string name="model_download_idle">Download the on-device AI model (1.12 GB). Wi-Fi recommended. You can use Evoxa while it downloads.</string>

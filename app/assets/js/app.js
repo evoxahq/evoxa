@@ -5,6 +5,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var B = window.EvoxaBridge;
   var AI = window.EvoxaAI;
+  var WA = window.EvoxaWA;
   var MD = window.Markdown;
   var STORE_KEY = 'evoxa.store.v1';
   var MAX_HISTORY = 40;
@@ -25,7 +26,10 @@
     sound: true,
     voiceLoop: false,
     bargeIn: true,
-    userName: ''
+    userName: '',
+    waAutoSend: true,
+    waAliases: {},
+    waCountry: ''
   };
 
   var S = {
@@ -120,6 +124,158 @@
     t.className = 'toast show' + (isErr ? ' err' : '');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.className = 'toast' + (isErr ? ' err' : ''); }, 3200);
+  }
+
+  // ------------------------------------------------------------- whatsapp UI
+
+  function setInputPlaceholder(text) {
+    var el = $('input');
+    if (el) el.placeholder = text || 'Message Evoxa…';
+  }
+
+  function waAskNumber(name) {
+    showInput(true);
+    setInputPlaceholder('WhatsApp number for ' + (name || 'contact') + '…');
+    setTimeout(function () { if ($('input')) $('input').focus(); }, 80);
+  }
+
+  function waSpeak(text) {
+    if (S.settings.speak && text) setTimeout(function () { speakText(text); }, 120);
+  }
+
+  function waBot(text) {
+    if (!text) return;
+    addBotMessage(text);
+    setState(hasAnyKey() ? 'idle' : 'offline');
+    waSpeak(text);
+  }
+
+  // Inline chooser used for ambiguous contacts, missing numbers and SMS fallback.
+  function waChooser(title, options, cb) {
+    var old = document.querySelector('.wa-chooser');
+    if (old) old.remove();
+    var card = document.createElement('div');
+    card.className = 'wa-chooser';
+    var head = document.createElement('div');
+    head.className = 'wa-chooser-title';
+    head.textContent = title;
+    card.appendChild(head);
+    var list = document.createElement('div');
+    list.className = 'wa-choices';
+    (options || []).forEach(function (o) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'wa-choice';
+      var main = document.createElement('b');
+      main.textContent = o.label || '';
+      b.appendChild(main);
+      if (o.sub) {
+        var sub = document.createElement('span');
+        sub.textContent = o.sub;
+        b.appendChild(sub);
+      }
+      b.addEventListener('click', function () {
+        card.remove();
+        haptic(9);
+        try { cb(o.value); } catch (e) { console.error('[evoxa] chooser', e); }
+      });
+      list.appendChild(b);
+    });
+    card.appendChild(list);
+    $('messages').appendChild(card);
+    scrollChat(true);
+    haptic(8);
+  }
+
+  WA && WA.configure({
+    getSettings: function () { return S.settings; },
+    save: save,
+    toast: toast,
+    speak: function (text) { if (S.settings.speak) setTimeout(function () { speakText(text); }, 120); },
+    addBot: waBot,
+    chooser: waChooser,
+    refresh: renderWaSettings,
+    askNumber: waAskNumber,
+    inputPlaceholder: setInputPlaceholder
+  });
+
+  function renderWaSettings() {
+    if (!$('waStatus')) return;
+    var st = B.whatsappStatus ? B.whatsappStatus() : null;
+    var lines = [];
+    if (!st || st.ok === false) {
+      $('waStatus').textContent = 'unavailable';
+    } else {
+      if (!st.whatsapp && !st.business) lines.push('WhatsApp not installed');
+      else lines.push(st.business && !st.whatsapp ? 'WhatsApp Business' : 'WhatsApp');
+      lines.push(st.contacts ? 'contacts allowed' : 'contacts needed');
+      lines.push(st.a11y ? 'auto-send on' : 'chat mode');
+      $('waStatus').textContent = lines.join(' · ');
+    }
+    if ($('waCountry')) $('waCountry').value = S.settings.waCountry ? '+' + String(S.settings.waCountry).replace(/^\+/, '') : '';
+
+    var list = B.whatsappSchedules ? B.whatsappSchedules() : null;
+    var sched = (list && list.schedules) || [];
+    sched = sched.filter(function (s) { return s.at > Date.now() - 60000; });
+    sched.sort(function (a, b) { return a.at - b.at; });
+    $('waSchedCount').textContent = String(sched.length);
+    var box = $('waSchedList');
+    box.innerHTML = '';
+    if (!sched.length) {
+      box.innerHTML = '<div class="list-empty">No scheduled WhatsApp messages</div>';
+    } else {
+      sched.forEach(function (s) {
+        var row = document.createElement('div');
+        row.className = 'list-row';
+        var txt = document.createElement('div');
+        txt.className = 'lr-text';
+        txt.innerHTML = '<b>' + esc(s.name || s.number || 'Contact') + '</b><br>' +
+          esc(WA ? WA.formatWhen(s.at) : new Date(s.at).toLocaleString()) +
+          '<br><span class="wa-preview">' + esc(s.message || '') + '</span>';
+        var del = document.createElement('button');
+        del.className = 'icon-btn';
+        del.title = 'Cancel';
+        del.textContent = '×';
+        del.addEventListener('click', function () {
+          var r = B.whatsappCancel(s.id);
+          toast(r && r.ok ? 'Scheduled message cancelled' : 'Could not cancel', !(r && r.ok));
+          renderWaSettings();
+        });
+        row.appendChild(txt);
+        row.appendChild(del);
+        box.appendChild(row);
+      });
+    }
+
+    var aliases = S.settings.waAliases || {};
+    var names = Object.keys(aliases).sort();
+    $('waAliasCount').textContent = String(names.length);
+    var alist = $('waAliasList');
+    alist.innerHTML = '';
+    if (!names.length) {
+      alist.innerHTML = '<div class="list-empty">No saved numbers yet</div>';
+    } else {
+      names.forEach(function (k) {
+        var a = aliases[k] || {};
+        var row = document.createElement('div');
+        row.className = 'list-row';
+        var txt = document.createElement('div');
+        txt.className = 'lr-text';
+        txt.innerHTML = '<b>' + esc(a.name || k) + '</b><br>' + esc(a.number || '');
+        var del = document.createElement('button');
+        del.className = 'icon-btn';
+        del.title = 'Forget';
+        del.textContent = '×';
+        del.addEventListener('click', function () {
+          if (WA) WA.deleteAlias(k);
+          renderWaSettings();
+          toast('Forgot ' + (a.name || k));
+        });
+        row.appendChild(txt);
+        row.appendChild(del);
+        alist.appendChild(row);
+      });
+    }
   }
 
   // ------------------------------------------------------------------ sound
@@ -406,7 +562,7 @@
       'You can act on the real device through tools. Tools are executed natively. Use them whenever the user asks for an action or when live data is needed — do not claim an action without a tool result.',
       'TOOL PROTOCOL: To call a tool, output exactly one tag per action, on its own line:\n<tool name="TOOL_NAME">{"arg":"value"}</tool>\nYou may output several. Never show the tag syntax to the user; never invent results. You will then receive TOOL RESULTS and must answer naturally using them. Do not repeat a successful tool call.',
       'Available tools:\n' + AI.TOOL_HELP,
-      'Action rules (critical):\n- For "open X and play/search Y on YouTube" use play_youtube with the exact query (example: <tool name="play_youtube">{"query":"Syahi song"}</tool>). Do NOT only open_app YouTube.\n- For Spotify use play_spotify. For places/navigation use open_maps.\n- For "open WhatsApp" use open_app. For "search ..." on web use web_search.\n- If the user gives a multi-step command, execute the needed tools in order.\n- After tool results, reply with one short confirmation of what was done.\n- Prefer a tool over guessing for device state, time-sensitive facts, weather and news.\n- For calls, SMS or anything destructive, confirm intent first unless the user was explicit.\n- Use web_search for anything current or factual you are unsure about; cite the source briefly.\n- Remember durable preferences or personal facts with the remember tool.\n- Format for a phone screen: short paragraphs, markdown, code blocks for code. No emoji unless the user uses them.\n- If a tool fails, say so plainly and offer the closest alternative.\n' + modeRule,
+      'Action rules (critical):\n- For "open X and play/search Y on YouTube" use play_youtube with the exact query (example: <tool name="play_youtube">{"query":"Syahi song"}</tool>). Do NOT only open_app YouTube.\n- For Spotify use play_spotify. For places/navigation use open_maps.\n- For anything about sending a WhatsApp message use whatsapp_send with {"to":"contact name or number","message":"..."} and, for delayed sends, add "when" (for example "in 10 minutes", "tomorrow at 9 am", "on 12 Dec at 8 pm") or delaySeconds/at. NEVER answer a WhatsApp send request by only calling open_app. If the contact is ambiguous or missing, the tool reports it — ask the user which contact or phone number, then call again. Use whatsapp_schedules to list and whatsapp_cancel to cancel scheduled messages.\n- Plain "open WhatsApp" with no message may use open_app. For "search ..." on web use web_search.\n- If the user gives a multi-step command, execute the needed tools in order.\n- After tool results, reply with one short confirmation of what was done.\n- Prefer a tool over guessing for device state, time-sensitive facts, weather and news.\n- For calls or anything destructive, confirm intent first unless the user was explicit. Sending an explicitly dictated WhatsApp message is allowed without a second confirmation.\n- Use web_search for anything current or factual you are unsure about; cite the source briefly.\n- Remember durable preferences or personal facts with the remember tool.\n- Format for a phone screen: short paragraphs, markdown, code blocks for code. No emoji unless the user uses them.\n- If a tool fails, say so plainly and offer the closest alternative.\n' + modeRule,
       S.pendingImage ? 'The user attached a camera image with this message. Describe only what you can actually see, and answer their question about it.' : ''
     ].filter(Boolean).join('\n\n');
   }
@@ -422,6 +578,10 @@
       open_url: function () { return result.ok ? 'Opened link' : 'Link failed'; },
       dial: function () { return result.ok ? 'Dialer opened' : 'Dial failed'; },
       sms: function () { return result.ok ? 'SMS composer opened' : 'SMS failed'; },
+      whatsapp_send: function () { return result.ok ? (result.scheduled ? 'WhatsApp scheduled' : 'WhatsApp opened') : 'WhatsApp: ' + (result.error || 'failed'); },
+      whatsapp_contacts: function () { return result.ok ? 'WhatsApp contact found' : 'WhatsApp contact lookup failed'; },
+      whatsapp_schedules: function () { return 'Checked scheduled WhatsApp messages'; },
+      whatsapp_cancel: function () { return result.ok ? 'Cancelled ' + result.cancelled : 'Nothing to cancel'; },
       alarm: function () { return result.ok ? 'Alarm set' : 'Alarm failed'; },
       set_alarm: function () { return result.ok ? 'Alarm set' : 'Alarm failed'; },
       timer: function () { return result.ok ? 'Timer started' : 'Timer failed'; },
@@ -456,6 +616,10 @@
       maps: 'open_maps', navigate: 'open_maps', directions: 'open_maps',
       make_call: 'dial', call: 'dial', phone_call: 'dial',
       send_sms: 'sms', text_message: 'sms',
+      whatsapp: 'whatsapp_send', wa_send: 'whatsapp_send', send_whatsapp: 'whatsapp_send',
+      wa_contacts: 'whatsapp_contacts', whatsapp_lookup: 'whatsapp_contacts',
+      wa_schedules: 'whatsapp_schedules', scheduled_messages: 'whatsapp_schedules',
+      wa_cancel: 'whatsapp_cancel', cancel_whatsapp: 'whatsapp_cancel',
       set_alarm: 'alarm', create_alarm: 'alarm',
       set_timer: 'timer', create_timer: 'timer',
       reminder: 'remind', set_reminder: 'remind',
@@ -491,6 +655,10 @@
         case 'open_url': return B.openUrl(args.url || args.link || '');
         case 'dial': return B.dial(args.number || args.phone || '');
         case 'sms': return B.sms(args.number || args.phone || '', args.message || args.body || args.text || '');
+        case 'whatsapp_send': return WA ? WA.toolSend(args) : { ok: false, error: 'unavailable' };
+        case 'whatsapp_contacts': return WA ? WA.toolContacts(args) : { ok: false, error: 'unavailable' };
+        case 'whatsapp_schedules': return WA ? WA.toolSchedules() : { ok: false, error: 'unavailable' };
+        case 'whatsapp_cancel': return WA ? WA.toolCancel(args) : { ok: false, error: 'unavailable' };
         case 'alarm': {
           var h = parseInt(args.hour, 10);
           var m = parseInt(args.minute, 10);
@@ -580,6 +748,13 @@
     var t = stripCommand(text);
     if (!t) return null;
     var low = t.toLowerCase();
+
+    // WhatsApp is fully deterministic: contact lookup, scheduling and delivery
+    // must never depend on a cloud round trip.
+    if (WA && WA.isWhatsApp(t)) {
+      var wa = WA.handle(t);
+      if (wa) return wa;
+    }
 
     var yt = /(?:open\s+youtube\s+(?:and\s+)?(?:play|search|find)\s+(.+))|(?:(?:play|search|find)\s+(.+?)\s+(?:on|in|on the)\s+youtube)|(?:youtube\s+(?:play|search|find)\s+(.+))/i.exec(t);
     if (yt) {
@@ -684,7 +859,8 @@
 
     var usedOffline = false;
     var lastError = null;
-    var localAction = image ? null : await tryFastAction(userText);
+    var pendingReply = (!image && WA && WA.hasPending()) ? WA.consumeReply(userText) : null;
+    var localAction = image ? null : pendingReply || await tryFastAction(userText);
 
     if (localAction) {
       fullVisible = localAction.text;
@@ -982,6 +1158,8 @@
     if ($('swBargeIn')) $('swBargeIn').setAttribute('aria-checked', s.bargeIn === false ? 'false' : 'true');
     $('swHaptics').setAttribute('aria-checked', s.haptics ? 'true' : 'false');
     $('swSound').setAttribute('aria-checked', s.sound ? 'true' : 'false');
+    if ($('swWaAuto')) $('swWaAuto').setAttribute('aria-checked', s.waAutoSend === false ? 'false' : 'true');
+    if ($('waCountry')) $('waCountry').value = s.waCountry ? '+' + String(s.waCountry).replace(/^\+/, '') : '';
     $('voiceRate').value = s.rate;
     $('rateVal').textContent = Number(s.rate).toFixed(2);
     $('voicePitch').value = s.pitch;
@@ -1825,6 +2003,7 @@
     renderVoiceStatus();
     renderMemory();
     renderDevice();
+    renderWaSettings();
   }
 
   function selectTab(tab) {
@@ -2205,8 +2384,40 @@
     $('btnPermissions').addEventListener('click', function () { B.settings('apps'); });
     $('btnA11y').addEventListener('click', function () {
       B.settings('accessibility');
-      toast('Enable Evoxa in Accessibility to skip YouTube ads');
+      toast('Enable Evoxa in Accessibility to skip YouTube ads and auto-send WhatsApp');
       haptic(10);
+    });
+    if ($('swWaAuto')) $('swWaAuto').addEventListener('click', function () {
+      S.settings.waAutoSend = !(S.settings.waAutoSend !== false);
+      this.setAttribute('aria-checked', S.settings.waAutoSend ? 'true' : 'false');
+      save();
+      toast(S.settings.waAutoSend ? 'WhatsApp messages will send automatically when accessibility is on' : 'Evoxa will open the chat so you can press Send');
+      haptic(8);
+    });
+    if ($('waCountry')) $('waCountry').addEventListener('change', function () {
+      var digits = String(this.value || '').replace(/[^\d]/g, '');
+      S.settings.waCountry = digits;
+      this.value = digits ? '+' + digits : '';
+      B.whatsappSetCountry(digits);
+      save();
+      toast(digits ? 'Default country code +' + digits : 'Country code cleared');
+    });
+    if ($('btnWaContacts')) $('btnWaContacts').addEventListener('click', function () {
+      B.requestContacts();
+      toast('Allow Contacts so Evoxa can find names');
+    });
+    if ($('btnWaA11y')) $('btnWaA11y').addEventListener('click', function () {
+      B.settings('accessibility');
+      toast('Enable Evoxa in Accessibility to auto-tap Send in WhatsApp');
+    });
+    if ($('btnWaAlarms')) $('btnWaAlarms').addEventListener('click', function () {
+      B.whatsappOpenAlarmSettings();
+      toast('Allow Alarms & reminders for exact scheduled sends');
+    });
+    if ($('btnWaCancelAll')) $('btnWaCancelAll').addEventListener('click', function () {
+      var r = B.whatsappCancelAll ? B.whatsappCancelAll() : null;
+      toast(r && r.cancelled ? 'Cancelled ' + r.cancelled + ' scheduled message' + (r.cancelled === 1 ? '' : 's') : 'Nothing was scheduled');
+      renderWaSettings();
     });
     $('btnOnboard').addEventListener('click', openOnboard);
 
@@ -2309,6 +2520,20 @@
   B.on('wake', handleWake);
   B.on('level', function (d) { if (orb && d) orb.setLevel(d.v); });
   B.on('toast', function (d) { if (d && d.text) toast(d.text); });
+  B.on('contacts', function (d) {
+    var r = WA && WA.onContacts(!!(d && d.granted));
+    if (r && r.text) waBot(r.text);
+    renderWaSettings();
+  });
+  B.on('wa', function (d) {
+    if (!d) return;
+    if (d.status === 'sent') toast('WhatsApp message sent' + (d.name ? ' to ' + d.name : ''));
+    else if (d.status === 'opened') toast('Scheduled WhatsApp chat opened' + (d.name ? ' for ' + d.name : ''));
+    else if (d.status === 'queued') toast('Scheduled message ready — tap the notification to open the chat');
+    else if (d.status === 'timeout') toast('WhatsApp opened, but I could not tap Send — press Send', true);
+    else if (d.status === 'failed') toast('Scheduled WhatsApp message failed', true);
+    renderWaSettings();
+  });
 
   window.EvoxaUI = {
     back: function () {
@@ -2339,6 +2564,8 @@
     setInterval(setClock, 10000);
     B.configureTts({ voice: S.settings.voice, rate: S.settings.rate, pitch: S.settings.pitch });
     if (B.setBargeIn) B.setBargeIn(S.settings.bargeIn !== false);
+    if (S.settings.waCountry && B.whatsappSetCountry) B.whatsappSetCountry(S.settings.waCountry);
+    renderWaSettings();
     B.keepAwake(true);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && S.continuous && !S.listening && !S.speaking) {

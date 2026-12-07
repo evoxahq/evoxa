@@ -77,6 +77,10 @@
     'open_url {"url":"https://…"} — open a link in the browser',
     'dial {"number":"+91…"} — open the dialer with a number',
     'sms {"number":"…","message":"…"} — open SMS composer (never send without user confirmation)',
+    'whatsapp_send {"to":"contact name or +number","message":"…","when":"optional e.g. in 10 minutes / tomorrow 9 am"} — send or schedule a WhatsApp message; resolves contacts and asks if ambiguous',
+    'whatsapp_contacts {"query":"name or number"} — look up a WhatsApp contact without sending',
+    'whatsapp_schedules {} — list scheduled WhatsApp messages',
+    'whatsapp_cancel {"to":"contact name"} — cancel their scheduled WhatsApp messages',
     'alarm {"hour":7,"minute":30,"label":"Wake up"} — set a system alarm',
     'timer {"seconds":300,"label":"Tea"} — set a system timer',
     'remind {"seconds":600,"text":"call mom"} — notification reminder',
@@ -257,7 +261,7 @@
     var headers = {
       'Content-Type': 'application/json',
       'Accept': 'text/event-stream',
-      'User-Agent': 'Evoxa/2.1 (Android)'
+      'User-Agent': 'Evoxa/2.2 (Android)'
     };
     if (cfg.key) headers['Authorization'] = 'Bearer ' + cfg.key;
     if (provider === 'openrouter') {

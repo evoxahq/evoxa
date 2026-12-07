@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-07** · release **2.1** (versionCode 12)
+Last updated: **2026-12-07** · release **2.2** (versionCode 13)
 
 ---
 
@@ -15,11 +15,52 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-2.1.apk`
-- SHA-256: `7d73b5b520cbcbde7e3964d90227ed97dab88860271dcc88a7db8e24a173947f`
+- Release APK: `build/Evoxa-2.2.apk`
+- SHA-256: `877a8bda4b5b7a392a9f53663c495993d7508de71ee44d0e462f1bf1f2775b0f`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (2.1)
+## Current release highlights (2.2)
+
+- **WhatsApp messaging** works from natural language in both prompt styles:
+  “Send Hii message to Maa on WhatsApp” and “Open WhatsApp and send Hii message
+  to Maa” (plus Hinglish variants such as “Maa ko Hii message bhej do WhatsApp
+  par”). A deterministic parser (`app/assets/js/whatsapp.js`) intercepts these
+  turns before the AI/offline brain, so they work without a key and never need
+  the cloud model to “understand” the action.
+- **On-device contact resolution** (`WhatsAppKit.java`): fuzzy name/token
+  matching, deduplication, E.164 normalisation using the configured country code
+  then SIM/network country, and detection of WhatsApp vs WhatsApp Business.
+  `READ_CONTACTS` is requested lazily the first time a name must be resolved.
+- **Ambiguity and failure UX:** duplicate names show an inline chooser (with
+  “Someone else” and “Cancel”); a missing contact asks for a number and saves it
+  as an alias; a missing message asks what to say; no WhatsApp at all offers SMS;
+  invalid numbers and scheduling conflicts are explained — never a silent fail.
+- **Prefilled send intents:** `whatsapp://send?phone=…&text=…` (falling back to
+  `https://wa.me/…`) opens the right chat with the message ready. When the user
+  enables Evoxa Accessibility, `EvoxaA11yService` taps Send automatically and
+  broadcasts a `sent` / `timeout` result back to the UI. Without Accessibility
+  the chat simply waits for a manual Send tap.
+- **Scheduled WhatsApp sends:** “in 10 minutes”, “at 8 pm”, “tomorrow at 9 am”,
+  or a full date and time. `WhatsAppKit.schedule()` stores the request in
+  `SharedPreferences` and arms an `AlarmManager` exact alarm (with an inexact
+  fallback); `WhatsAppSendReceiver` fires it, cleans up, notifies, and performs
+  the same prefilled/auto-send flow. Schedules survive app restarts and can be
+  listed/cancelled by voice or from Settings.
+- **WhatsApp settings panel** (Settings → System → WhatsApp): auto-send toggle,
+  default country code, contacts/accessibility/alarms shortcuts, scheduled
+  message list with cancel, and saved name→number aliases with forget buttons.
+- New native bridge methods: `whatsappContacts`, `requestContacts`,
+  `whatsappSend`, `whatsappSchedule`, `whatsappSchedules`, `whatsappCancel`,
+  `whatsappCancelAll`, `whatsappStatus`, `whatsappSetCountry`,
+  `whatsappOpenAlarmSettings`, `whatsappOpenA11y`.
+- New regression test `tools/uitest/whatsapptest.cjs` covers both prompt styles,
+  ambiguity, missing contact/message, Hinglish, scheduling, listing, cancelling,
+  plain “Open WhatsApp”, the cloud tool path, and parser coverage for clock
+  time, date+time and raw numbers.
+- Device verification of real contacts permission, WhatsApp intents, alarms and
+  accessibility auto-send is still **pending** — no adb/device access here.
+
+## Release highlights (2.1)
 
 - `SpeechRecognizer` is created/started/cancelled on the main thread via
   `runMain()` — the original silent-mic bug.
@@ -171,17 +212,77 @@ on embedded starts, minimal intent is the default, and `continuousMisses`
 escalates to the system voice screen after 10 dry turns. If the user reports
 again, ask for a fresh **Copy voice log** — it now starts with `recognizers …`.
 
+## WhatsApp implementation (2.2)
+
+**Turn flow**
+
+1. `app.js` `runTurn()` calls the deterministic `tryFastAction()` before any AI
+   call. `WA.detect()` in `whatsapp.js` matches send / schedule / list / cancel /
+   save-number intents, including “Open WhatsApp and send …” (the leading
+   “Open WhatsApp” is stripped) and Hinglish/Devanagari-ish variants.
+2. The parser extracts recipient, message and optional time. Message extraction
+   is quote-aware; duration/time/date spans are removed before the recipient is
+   cleaned. “WhatsApp Maa” with no message stores a pending request and asks what
+   to say.
+3. `WA.resolve()` calls native `whatsappContacts(query)`. Exact name/token
+   matches win; otherwise aliases (`waAliases` in settings) are checked, then the
+   UI shows an inline chooser for duplicates or asks for a number.
+4. `WA.deliver()` calls native `whatsappSend({number,name,message,autoSend})` or
+   `whatsappSchedule({number,name,message,at,autoSend})`. Results are surfaced as
+   chat messages, toasts and settings refreshes.
+
+**Native side (`WhatsAppKit.java`)**
+
+- `contacts()` queries `ContactsContract` phones, dedupes by digits, scores name
+  matches, returns at most 20 candidates as JSON.
+- `waDigits()` prefers the configured country code, then SIM/network country,
+  then `PhoneNumberUtils.formatNumberToE164`; strips punctuation.
+- `installedPackage()` prefers `com.whatsapp`, then `com.whatsapp.w4b`.
+- `send()` arms a pending auto-send record (2 min expiry) only when Accessibility
+  is enabled, then starts `whatsapp://send` (fallback: `https://wa.me/…`).
+- `schedule()` stores items in `SharedPreferences`, arms `AlarmManager`
+  (`setExactAndAllowWhileIdle`, falling back to `setAndAllowWhileIdle`), and
+  returns the resolved timestamp. `WhatsAppSendReceiver` calls `send()` at fire
+  time, removes the item, posts a notification and broadcasts the result.
+- `EvoxaA11yService` watches `com.whatsapp` / `com.whatsapp.w4b`, finds the
+  message input and Send control, fills the pending text if needed, taps Send,
+  and clears the pending record. It only acts on a fresh, valid pending request.
+
+**Caveats**
+
+- Auto-send requires the user to enable Evoxa in Android Accessibility. Without
+  it, the chat opens prefilled and the user taps Send.
+- Exact scheduled sends need “Alarms & reminders” access on Android 12+;
+  otherwise the alarm is inexact and may fire late.
+- Scheduled delivery uses a BroadcastReceiver, because Android 10+ blocks plain
+  background activity starts. With Accessibility enabled the receiver can open
+  WhatsApp (accessibility is a BAL exemption) and auto-send. When Accessibility
+  is off or the phone is locked, it arms a 10-minute pending auto-send and posts
+  a high-priority notification whose tap opens the prefilled chat directly.
+- Contacts are read on-device only. If permission is denied, Evoxa asks for a
+  raw number instead.
+- Android may background-limit the app; scheduled sends are AlarmManager-based,
+  not a foreground service, so they survive app death but depend on alarm
+  delivery. A locked phone cannot auto-open WhatsApp; the notification path is
+  the fallback.
+- The parser is rule-based. Very unusual phrasings may fall through to the AI
+  tool path (`whatsapp_send`), which uses the same resolver and reports
+  `not-found` / `ambiguous` / `whatsapp-missing`.
+
 ## Repository map
 
 | Path | Purpose |
 |---|---|
 | `app/src/ai/evoxa/app/MainActivity.java` | WebView host, JS bridge, STT/TTS, intents, HTTP |
 | `app/src/ai/evoxa/app/EvoxaService.java` | Foreground wake/continuous service (mic type, Stop action) |
-| `app/src/ai/evoxa/app/EvoxaA11yService.java` | Optional YouTube ad-skip accessibility service |
+| `app/src/ai/evoxa/app/EvoxaA11yService.java` | Optional YouTube ad-skip + WhatsApp Send accessibility service |
+| `app/src/ai/evoxa/app/WhatsAppKit.java` | Contact lookup, send intents, scheduled sends, pending auto-send |
+| `app/src/ai/evoxa/app/WhatsAppSendReceiver.java` | Alarm receiver that fires scheduled WhatsApp sends |
 | `app/src/ai/evoxa/app/{ReminderReceiver,ModelStore,…}.java` | Reminders, on-device model metadata |
 | `app/assets/js/app.js` | UI state machine, mic tap, voice loop, settings, chat |
-| `app/assets/js/ai.js` | Provider registry, routing, fallbacks, offline brain |
-| `app/assets/js/bridge.js` | JS ↔ native bridge (+ browser speech fallback) |
+| `app/assets/js/whatsapp.js` | WhatsApp intent parser, contact resolution, chooser, scheduling UI |
+| `app/assets/js/ai.js` | Provider registry, routing, fallbacks, offline brain, tool help |
+| `app/assets/js/bridge.js` | JS ↔ native bridge (+ browser speech fallback, WhatsApp wrappers) |
 | `app/assets/index.html`, `css/app.css` | HUD UI |
 | `tools/build.sh` | aapt2 → javac → D8 → zipalign → apksigner |
 | `tools/fetch-tools.sh` | Restores `android.jar` + `r8.jar` (pinned URLs) |
@@ -202,9 +303,10 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 12 --version-name 2.1`; bump both
+The script currently hardcodes `--version-code 13 --version-name 2.2`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
-update `build/install.html`, `README.md`, `SHA256SUMS.txt` and this file.
+update `build/install.html`, `README.md`, `EXPORT-README.md`, `SHA256SUMS.txt`
+and this file. Rebuild the source/full-project export zips last.
 
 ## Test
 
@@ -217,10 +319,14 @@ node actiontest.cjs   # YouTube/action resolution
 node braintest.cjs    # provider routing + fallback
 node voicetest.cjs    # tap → reply → auto-listen → tap stop → barge-in → STOP
 node stoptest.cjs     # STOP aborts thinking (button + notification + voice barge)
+node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 ```
 
-All six pass as of 2.1. They mock the native layer, so they cannot catch
-device-only `SpeechRecognizer` or `AudioRecord` failures.
+All seven pass as of 2.2. They mock the native layer, so they cannot catch
+device-only `SpeechRecognizer`, `AudioRecord`, contacts, alarm or accessibility
+failures. The WhatsApp test mocks `whatsappContacts` / `whatsappSend` /
+`whatsappSchedule`; real contact matching and intent delivery must be checked on
+a phone.
 
 ## AI providers (no key required)
 

@@ -5,8 +5,8 @@
 Evoxa is a native Android app with a custom HUD-style interface. It talks, listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (154 KB, signed, Android 8.0+)
-- **Release copy:** [`build/Evoxa-2.1.apk`](build/Evoxa-2.1.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (178 KB, signed, Android 8.0+, version 2.2 / code 13)
+- **Release copy:** [`build/Evoxa-2.2.apk`](build/Evoxa-2.2.apk)
 
 ---
 
@@ -32,7 +32,7 @@ Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evo
 ### Verify the download
 
 ```
-sha256  7d73b5b520cbcbde7e3964d90227ed97dab88860271dcc88a7db8e24a173947f
+sha256  877a8bda4b5b7a392a9f53663c495993d7508de71ee44d0e462f1bf1f2775b0f
 ```
 
 APK signing certificate SHA-256:
@@ -83,6 +83,8 @@ Ask naturally — the model emits a tool call and the native layer performs it:
 - **Play a specific YouTube video:** *"Open YouTube and play Syahi"* resolves the song and opens the video directly with autoplay
 - **Skip YouTube ads:** optional accessibility helper taps the visible “Skip ad” button, even while Evoxa is in the background
 - Spotify search/play and Google Maps navigation
+- **WhatsApp messages:** *"Send Hii message to Maa on WhatsApp"* or *"Open WhatsApp and send Hii message to Maa"*. Evoxa resolves contacts (with an inline chooser for duplicates), opens the chat with the text prefilled, and can tap Send automatically when Accessibility is enabled. Missing contacts trigger a number request; the number is remembered for next time.
+- **Scheduled WhatsApp sends:** *"Send Hello to Maa on WhatsApp in 10 minutes"*, *"WhatsApp Papa at 8 pm saying I'll be late"*, *"Send this tomorrow at 9 am"*, or a full date and time. Scheduled messages use Android's AlarmManager, survive app restarts, and can be listed or cancelled by voice.
 - Open links, dial numbers, compose SMS
 - Set system alarms and timers
 - Schedule notifications and reminders
@@ -126,8 +128,10 @@ app/
     MainActivity.java      WebView shell, TTS, continuous STT, intents,
                            alarms/reminders, streaming HTTP, JS bridge
     ReminderReceiver.java   Notification receiver for reminders
+    WhatsAppKit.java        Contact lookup, prefilled chat intents, scheduled sends
+    WhatsAppSendReceiver.java  Alarm receiver that fires a scheduled WhatsApp send
     EvoxaService.java       Foreground service for background wake/continuous voice
-    EvoxaA11yService.java   Optional YouTube skip-ad accessibility helper
+    EvoxaA11yService.java   Optional YouTube skip-ad + WhatsApp Send accessibility helper
   res/                      Adaptive launcher icon, theme, strings
   assets/
     index.html              HUD layout
@@ -137,6 +141,7 @@ app/
     js/orb.js               Canvas voice reactor
     js/ai.js                Provider routing, SSE streaming, tool protocol,
                             web search, offline brain
+    js/whatsapp.js          WhatsApp parser, contact resolution, scheduling UI
     js/app.js               App state, voice, memory, settings, camera, UI
     fonts/                  Bundled Orbitron + Space Grotesk
 tools/
@@ -178,6 +183,7 @@ node actiontest.cjs # "open YouTube and play Syahi" resolves a video URL
 node voicetest.cjs  # mic tap, partials, reply, TTS, hands-free follow-up
 node stoptest.cjs   # STOP aborts thinking (button, notification, voice barge)
 node braintest.cjs  # keyless built-in provider + Groq reasoning request
+node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 ```
 
 All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end.
@@ -193,14 +199,15 @@ All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice an
 | `CAMERA` | Vision and in-app camera preview |
 | `POST_NOTIFICATIONS` | Reminders and alerts |
 | `VIBRATE` | Haptic feedback |
-| `SET_ALARM` | Create system alarms/timers |
+| `READ_CONTACTS` | Resolve WhatsApp recipient names on-device (optional until you message someone) |
+| `SET_ALARM` / `SCHEDULE_EXACT_ALARM` | Alarms, timers and scheduled WhatsApp sends |
 | `MODIFY_AUDIO_SETTINGS` | Volume and media control |
 | `QUERY_ALL_PACKAGES` | Find and launch installed apps by name |
 | `WAKE_LOCK` | Keep the session alive during actions |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MICROPHONE` | Keep wake-word and continuous voice sessions alive in the background |
-| `BIND_ACCESSIBILITY_SERVICE` (optional, user-enabled) | Tap YouTube's “Skip ad” button; only watches YouTube |
+| `BIND_ACCESSIBILITY_SERVICE` (optional, user-enabled) | Tap YouTube's “Skip ad” button and the Send button in a WhatsApp chat Evoxa just opened; only watches those two apps |
 
-No contacts, SMS-reading, location, or background location access is requested. SMS opens the composer only; Evoxa never sends silently.
+No SMS-reading, location, or background location access is requested. SMS opens the composer only. WhatsApp contacts are read only when you ask Evoxa to message someone and never leave the phone.
 
 ---
 
@@ -213,6 +220,7 @@ No contacts, SMS-reading, location, or background location access is requested. 
 - **Vision** needs a vision-capable route (Gemini by default). A Groq-only setup with the default text model will decline image questions.
 - **Free tiers** have rate limits and can change. Evoxa falls back automatically, but all providers can be exhausted at once.
 - **Offline mode** is rule-based, not a local LLM — capable but not a full conversational model.
+- **WhatsApp auto-send** needs Evoxa enabled in Android Accessibility. Without it, Evoxa opens the chat with the message ready and you tap Send. For a scheduled send, Evoxa opens the chat and taps Send when Accessibility is on; otherwise it posts a notification at that time — tap it to open the prefilled chat. Android may delay inexact alarms unless “Alarms & reminders” access is granted in Settings → System → WhatsApp.
 - **No cloud sync.** Backups are manual (clipboard export/import).
 - Tested via jsdom and static verification; it has not been run on a physical Android device in this environment.
 

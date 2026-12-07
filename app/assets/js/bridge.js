@@ -192,6 +192,59 @@
       return { ok: true };
     },
 
+    // ------------------------------------------------------------ WhatsApp
+    whatsappContacts: function (query) {
+      if (Native) return parse(call('whatsappContacts', String(query || '')));
+      return { ok: false, error: 'native' };
+    },
+
+    requestContacts: function () {
+      if (Native) { call('requestContacts'); return; }
+    },
+
+    whatsappSend: function (payload) {
+      if (Native) return parse(call('whatsappSend', JSON.stringify(payload || {})));
+      return { ok: false, error: 'native' };
+    },
+
+    whatsappSchedule: function (payload) {
+      if (Native) return parse(call('whatsappSchedule', JSON.stringify(payload || {})));
+      return { ok: false, error: 'native' };
+    },
+
+    whatsappSchedules: function () {
+      if (Native) return parse(call('whatsappSchedules') || '{}');
+      return { ok: true, schedules: [] };
+    },
+
+    whatsappCancel: function (id) {
+      if (Native) return parse(call('whatsappCancel', String(id || '')));
+      return { ok: false };
+    },
+
+    whatsappCancelAll: function () {
+      if (Native) return parse(call('whatsappCancelAll'));
+      return { ok: true, cancelled: 0 };
+    },
+
+    whatsappStatus: function () {
+      if (Native) return parse(call('whatsappStatus') || '{}');
+      return { ok: false };
+    },
+
+    whatsappSetCountry: function (code) {
+      if (Native) { call('whatsappSetCountry', String(code || '')); return; }
+    },
+
+    whatsappOpenAlarmSettings: function () {
+      if (Native) call('whatsappOpenAlarmSettings');
+    },
+
+    whatsappOpenA11y: function () {
+      if (Native) call('whatsappOpenA11y');
+      else fire('toast', { text: 'Accessibility auto-send needs the Android build' });
+    },
+
     alarm: function (h, m, label) {
       if (Native) return parse(call('setAlarm', h | 0, m | 0, String(label || 'Evoxa')));
       return { ok: false, error: 'Alarms need the Android build' };

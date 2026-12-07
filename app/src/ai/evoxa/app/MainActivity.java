@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_MIC = 43;
     private static final int REQ_VOICE_INPUT = 44;
+    private static final int REQ_CONTACTS = 45;
     static final String ACTION_STOP = "ai.evoxa.app.STOP";
     private static final String VOICE_PREFS = "evoxa_voice";
     private static final String K_SYSTEM_STT = "system_stt";
@@ -153,6 +154,20 @@ public class MainActivity extends Activity {
     private final ExecutorService llmWork = Executors.newSingleThreadExecutor();
     private final AtomicLong llmSeq = new AtomicLong(0L);
     private BroadcastReceiver diagRx;
+
+    /** WhatsApp auto-send result from the accessibility helper. */
+    private final BroadcastReceiver waRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", intent.getStringExtra("id"));
+                o.put("status", intent.getStringExtra("status"));
+                o.put("name", intent.getStringExtra("name"));
+                emit("wa", o.toString());
+            } catch (Exception ignored) { }
+        }
+    };
 
     /** Notification "Stop" action: end listening and silence TTS immediately. */
     private final BroadcastReceiver stopRx = new BroadcastReceiver() {
@@ -238,6 +253,15 @@ public class MainActivity extends Activity {
                 registerReceiver(stopRx, stopFilter, Context.RECEIVER_NOT_EXPORTED);
             } else {
                 registerReceiver(stopRx, stopFilter);
+            }
+        } catch (Exception ignored) { }
+
+        try {
+            IntentFilter waFilter = new IntentFilter(WhatsAppKit.ACTION_WA_RESULT);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(waRx, waFilter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(waRx, waFilter);
             }
         } catch (Exception ignored) { }
 
@@ -373,6 +397,11 @@ public class MainActivity extends Activity {
                 emit("stt", "{\"state\":\"denied\"}");
             }
         }
+        if (requestCode == REQ_CONTACTS) {
+            boolean granted = checkSelfPermission(Manifest.permission.READ_CONTACTS)
+                    == PackageManager.PERMISSION_GRANTED;
+            emit("contacts", "{\"granted\":" + granted + "}");
+        }
     }
 
     @Override
@@ -419,6 +448,7 @@ public class MainActivity extends Activity {
             diagRx = null;
         }
         try { unregisterReceiver(stopRx); } catch (Exception ignored) { }
+        try { unregisterReceiver(waRx); } catch (Exception ignored) { }
         stopBargeMonitor();
         if (modelDownloader != null) modelDownloader.cancel();
         if (llm != null) {
@@ -1902,6 +1932,84 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String openApp(String query) { return findAndLaunch(query); }
+
+        // ------------------------------------------------------------ WhatsApp
+
+        @JavascriptInterface
+        public String whatsappContacts(String query) {
+            return WhatsAppKit.contacts(MainActivity.this, query, 12);
+        }
+
+        @JavascriptInterface
+        public void requestContacts() {
+            runOnUiThread(() -> {
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS)
+                        == PackageManager.PERMISSION_GRANTED) {
+                    emit("contacts", "{\"granted\":true}");
+                    return;
+                }
+                requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, REQ_CONTACTS);
+            });
+        }
+
+        @JavascriptInterface
+        public String whatsappSend(String json) {
+            try {
+                JSONObject o = new JSONObject(json == null ? "{}" : json);
+                return WhatsAppKit.send(MainActivity.this,
+                        o.optString("number", ""),
+                        o.optString("name", ""),
+                        o.optString("message", ""),
+                        o.optBoolean("autoSend", true),
+                        o.optString("id", "now"));
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"bad-request\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public String whatsappSchedule(String json) {
+            try {
+                JSONObject o = new JSONObject(json == null ? "{}" : json);
+                return WhatsAppKit.schedule(MainActivity.this,
+                        o.optString("number", ""),
+                        o.optString("name", ""),
+                        o.optString("message", ""),
+                        o.optLong("at", 0L),
+                        o.optBoolean("autoSend", true));
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"bad-request\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public String whatsappSchedules() { return WhatsAppKit.listSchedules(MainActivity.this); }
+
+        @JavascriptInterface
+        public String whatsappCancel(String id) {
+            return WhatsAppKit.cancelSchedule(MainActivity.this, id);
+        }
+
+        @JavascriptInterface
+        public String whatsappCancelAll() { return WhatsAppKit.cancelAll(MainActivity.this); }
+
+        @JavascriptInterface
+        public String whatsappStatus() { return WhatsAppKit.status(MainActivity.this); }
+
+        @JavascriptInterface
+        public void whatsappSetCountry(String code) {
+            WhatsAppKit.setCountryCode(MainActivity.this, code);
+        }
+
+        @JavascriptInterface
+        public void whatsappOpenAlarmSettings() {
+            runOnUiThread(() -> WhatsAppKit.openExactAlarmSettings(MainActivity.this));
+        }
+
+        @JavascriptInterface
+        public void whatsappOpenA11y() {
+            runOnUiThread(() -> startIntent(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        }
 
         @JavascriptInterface
         public String playYouTube(String query) { return MainActivity.this.playYouTube(query); }

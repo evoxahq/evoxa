@@ -82,6 +82,41 @@ model: the stub reports `true` while `state` can still be `missing`.
 Error codes: `offline`, `http`, `storage`, `checksum`, `io`, `busy`, `cancelled`
 (download) and `not_ready`, `cancelled`, `oom`, `native`, `io` (engine).
 
+## WhatsApp bridge (2.2)
+
+All methods return JSON strings; `Bridge` parses them. Numbers are E.164-ish
+digits without `+` where WhatsApp expects them.
+
+```js
+EvoxaNative.whatsappContacts('maa')       // {ok, contacts:[{name,number,digits,label,contactId}]}
+EvoxaNative.requestContacts()             // asks for READ_CONTACTS; emits "contacts"
+EvoxaNative.whatsappSend('{"number":"…","name":"Maa","message":"Hi","autoSend":true}')
+EvoxaNative.whatsappSchedule('{"number":"…","name":"Maa","message":"Hi","at":1733590000000,"autoSend":true}')
+EvoxaNative.whatsappSchedules()           // {ok, schedules:[…], now}
+EvoxaNative.whatsappCancel('s1')          // by id, or by name when no id matches
+EvoxaNative.whatsappCancelAll()
+EvoxaNative.whatsappStatus()              // {contacts, whatsapp, business, a11y, exactAlarms, countryCode}
+EvoxaNative.whatsappSetCountry('91')
+EvoxaNative.whatsappOpenAlarmSettings()
+EvoxaNative.whatsappOpenA11y()
+```
+
+Events:
+
+```js
+// type = "contacts"
+{"granted":true}
+// type = "wa"
+{"status":"sent","name":"Maa"}       // accessibility tapped Send
+{"status":"timeout","name":"Maa"}    // chat opened but Send was not found
+{"status":"failed","error":"…"}      // scheduled send failed
+```
+
+`whatsappSend` returns `{ok, mode:"auto"|"manual", autoSend, number, name}` or
+`{ok:false, error:"bad-number"|"whatsapp-missing"|"open-failed"}`. On
+`whatsapp-missing` the JS offers SMS. A pending auto-send record expires after
+2 minutes so a stale chat cannot be sent by a later accessibility event.
+
 ## Diagnostics — Tester
 
 Debug build: `tools/build.sh --debug` → `build/Evoxa-debug.apk`.
