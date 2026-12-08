@@ -25,7 +25,7 @@
     <div class="boot-tag">ADAPTIVE PERSONAL INTELLIGENCE</div>
     <div class="boot-log" id="bootLog"></div>
     <div class="boot-track"><i id="bootBar"></i></div>
-    <div class="boot-foot">FREE STACK · ON-DEVICE CORE · v2.5</div>
+    <div class="boot-foot">FREE STACK · ON-DEVICE CORE · v2.6</div>
   </div>
 </div>
 
@@ -35,7 +35,7 @@
     <div class="brand">
       <span class="brand-mark"><i></i></span>
       <span class="brand-name">EVOXA</span>
-      <span class="brand-ver">2.5</span>
+      <span class="brand-ver">2.6</span>
     </div>
     <div class="top-right">
       <span class="stat" id="netStat"><i></i><b id="netText">LINK</b></span>
@@ -52,7 +52,9 @@
   <main class="layout" id="layout">
 
     <section class="stage" id="stage" aria-label="Evoxa core">
+      <div class="avatar-haze" aria-hidden="true"></div>
       <canvas id="orb"></canvas>
+      <canvas id="avatar3d" aria-hidden="true"></canvas>
       <div class="stage-telemetry">
         <div class="tel-col">
           <div class="tel-row"><span>CORE</span><b id="telCore">STANDBY</b></div>
@@ -64,6 +66,7 @@
         </div>
       </div>
       <div class="stage-foot">
+        <div class="voice-wave" id="voiceWave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div class="state-pill" id="statePill"><i></i><span id="stateText">STANDBY</span></div>
         <div class="live-line" id="liveText"></div>
       </div>
@@ -277,6 +280,10 @@
         <button class="switch" id="swSound" role="switch" aria-checked="true"><i></i></button>
       </div>
       <div class="toggle-row">
+        <div><b>3D companion</b><span>Holographic girl on the stage. Off uses the classic orb; applies on next launch.</span></div>
+        <button class="switch" id="swAvatar" role="switch" aria-checked="true"><i></i></button>
+      </div>
+      <div class="toggle-row">
         <div><b>Type commands from anywhere</b><span>Keeps a notification with a reply field, even when Evoxa is closed.</span></div>
         <button class="switch" id="swCmdBar" role="switch" aria-checked="true"><i></i></button>
       </div>
@@ -319,7 +326,7 @@
       <div class="section-head"><h3>About</h3></div>
       <div class="about">
         <div class="about-mark">E</div>
-        <div><b>Evoxa 2.5</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, WhatsApp actions, deep app control and a built-in free brain — no key required. No subscription. No tracking.</p></div>
+        <div><b>Evoxa 2.6</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, WhatsApp actions, deep app control and a built-in free brain — no key required. No subscription. No tracking.</p></div>
       </div>
       <button class="btn ghost" id="btnOnboard">Re-run setup</button>
     </div>
@@ -361,6 +368,8 @@
 
 <script src="js/bridge.js"></script>
 <script src="js/markdown.js"></script>
+<script src="js/vendor/three.min.js"></script>
+<script src="js/evoxa3d.js"></script>
 <script src="js/orb.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/whatsapp.js"></script>

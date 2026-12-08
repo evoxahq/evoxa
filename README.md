@@ -2,11 +2,11 @@
 
 **A JARVIS-class personal AI for Android — free models, on-device voice, real device control.**
 
-Evoxa is a native Android app with a custom HUD-style interface. It talks, listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
+Evoxa is a native Android app with a custom HUD-style interface. A procedural 3D companion hosts the screen — she idles, listens, thinks, lip-syncs every spoken answer, and gestures as actions run. Evoxa listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (202 KB, signed, Android 8.0+, version 2.5 / code 16)
-- **Release copy:** [`build/Evoxa-2.5.apk`](build/Evoxa-2.5.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (362 KB, signed, Android 8.0+, version 2.6 / code 17)
+- **Release copy:** [`build/Evoxa-2.6.apk`](build/Evoxa-2.6.apk)
 
 ---
 
@@ -32,7 +32,7 @@ Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evo
 ### Verify the download
 
 ```
-sha256  035d5c884dad3ce296bb89ecf561441252160ee3064e5d6952d1feeaa8ae6e4a
+sha256  a95cb205441cd50df3dcc98bf294c6785ec436c149975ee6601c4ca5730b54a0
 ```
 
 APK signing certificate SHA-256:
@@ -62,7 +62,8 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 ## What it can do
 
 ### Talk and listen
-- Streaming chat with a live "reactor" orb that responds to your voice level.
+- **A 3D companion on the stage.** A procedural, rigged holographic AI girl idles, breathes, blinks, follows you with her gaze, listens, thinks, lip-syncs every spoken answer and gestures as actions run. Turn her off in **Settings → Interface → 3D companion** for the classic orb; low-RAM devices keep the orb automatically.
+- Streaming chat with a live "reactor" orb that responds to your voice level (the orb is also the visual fallback).
 - Native Android **text-to-speech** (choose any installed voice, rate, pitch).
 - Native **speech recognition** with live partial results and automatic retry after transient errors.
 - **Tap once to talk continuously.** A single tap starts a hands-free session: after every spoken answer Evoxa listens again automatically, and silence just restarts the recognizer.
@@ -149,7 +150,9 @@ app/
     css/app.css             Full visual system, responsive phone layout
     js/bridge.js            Native <-> web bridge + browser fallback
     js/markdown.js          Tiny safe Markdown renderer
-    js/orb.js               Canvas voice reactor
+    js/evoxa3d.js           Procedural 3D companion: rig, animation, lip sync
+    js/vendor/three.min.js  Bundled Three.js r149 runtime (no network asset)
+    js/orb.js               Canvas voice reactor and visualizer fallback
     js/ai.js                Provider routing, SSE streaming, tool protocol,
                             web search, offline brain
     js/whatsapp.js          WhatsApp parser, contact resolution, scheduling UI
@@ -196,9 +199,11 @@ node stoptest.cjs   # STOP aborts thinking (button, notification, voice barge)
 node braintest.cjs  # keyless built-in provider + Groq reasoning request
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 node appactiontest.cjs # incognito, Google search, alarm/timer, command bar
+node avatarcheck.cjs  # avatar rig, states, gestures, lip sync, face probes
+node preview.cjs idle # optional: raycast a PNG to build/preview-idle.png
 ```
 
-All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end.
+All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end. `preview.cjs` is a developer aid, not a pass/fail test: it renders the real avatar with CPU raycasts so the look can be inspected without a browser or phone.
 
 ---
 

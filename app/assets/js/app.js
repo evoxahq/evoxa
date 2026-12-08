@@ -22,6 +22,7 @@
     rate: 0.98,
     pitch: 0.95,
     accent: 'cyan',
+    avatar3d: true,
     haptics: true,
     sound: true,
     voiceLoop: false,
@@ -378,6 +379,8 @@
   // ----------------------------------------------------------------- orb/ui
 
   var orb = null;
+  var avatar3d = null;
+  var viz = null;
 
   function setState(state, label) {
     var mapped = {
@@ -393,9 +396,17 @@
     var text = label || mapped[state] || state.toUpperCase();
     var pill = $('statePill');
     pill.dataset.state = state;
+    var stage = $('stage');
+    if (stage) stage.dataset.state = state;
     $('stateText').textContent = text;
     $('telCore').textContent = text;
     $('stateText').textContent = text;
+    if (avatar3d) {
+      avatar3d.setState(state);
+      // Any state other than speaking means the TTS voice is no longer running
+      // (done, stopped, barge-in or STOP), so close the mouth immediately.
+      if (state !== 'speaking' && avatar3d.stopSpeak) avatar3d.stopSpeak();
+    }
     if (orb) orb.setState(state === 'wake' ? 'listening' : state);
     var mic = $('btnMic');
     mic.classList.toggle('listening', state === 'listening' || state === 'wake');
@@ -1108,6 +1119,7 @@
     var localAction = image ? null : pendingReply || await tryFastAction(userText);
 
     if (localAction) {
+      if (viz && viz.gesture) viz.gesture('nod');
       fullVisible = localAction.text;
       pendingText = fullVisible;
       paint(true);
@@ -1350,6 +1362,7 @@
   function speakText(text) {
     var clean = speechClean(text);
     if (!clean) return;
+    if (viz && viz.speak) viz.speak(clean);
     B.speak(clean);
   }
 
@@ -1403,6 +1416,7 @@
     if ($('swBargeIn')) $('swBargeIn').setAttribute('aria-checked', s.bargeIn === false ? 'false' : 'true');
     $('swHaptics').setAttribute('aria-checked', s.haptics ? 'true' : 'false');
     $('swSound').setAttribute('aria-checked', s.sound ? 'true' : 'false');
+    if ($('swAvatar')) $('swAvatar').setAttribute('aria-checked', s.avatar3d === false ? 'false' : 'true');
     if ($('swCmdBar')) $('swCmdBar').setAttribute('aria-checked', s.commandBar === false ? 'false' : 'true');
     if ($('swWaAuto')) $('swWaAuto').setAttribute('aria-checked', s.waAutoSend === false ? 'false' : 'true');
     if ($('waCountry')) $('waCountry').value = s.waCountry ? '+' + String(s.waCountry).replace(/^\+/, '') : '';
@@ -2000,6 +2014,7 @@
       if (S.wakeOn) { B.pauseWake(); S.wakeOn = false; $('btnMic').classList.remove('wake'); }
     } else if (d.state === 'done' || d.state === 'stopped' || d.state === 'error') {
       S.speaking = false;
+      if (viz && viz.stopSpeak) viz.stopSpeak();
       $('btnMic').classList.remove('speaking');
       // If the user interrupted to talk, keep the listening UI instead of
       // snapping back to standby or re-arming the wake word.
@@ -2009,6 +2024,7 @@
       resumeWake();
     } else if (d.state === 'unavailable') {
       S.speaking = false;
+      if (viz && viz.stopSpeak) viz.stopSpeak();
       $('btnMic').classList.remove('speaking');
       toast('No text-to-speech voice installed — add one in Android settings', true);
       if (!S.listening) setState('idle');
@@ -2020,6 +2036,7 @@
     $('btnMic').classList.remove('wake');
     SFX.wake();
     haptic(22);
+    if (viz && viz.gesture) viz.gesture('listen');
     var cmd = d && d.command ? String(d.command).trim() : '';
     if (cmd) {
       setLive('');
@@ -2555,6 +2572,13 @@
       this.setAttribute('aria-checked', S.settings.sound ? 'true' : 'false');
       save(); if (S.settings.sound) SFX.receive();
     });
+    if ($('swAvatar')) $('swAvatar').addEventListener('click', function () {
+      S.settings.avatar3d = S.settings.avatar3d === false;
+      this.setAttribute('aria-checked', S.settings.avatar3d ? 'true' : 'false');
+      save();
+      toast(S.settings.avatar3d ? '3D companion on — restart Evoxa to load her' : 'Classic core on — restart Evoxa to apply');
+      haptic(8);
+    });
     if ($('swCmdBar')) $('swCmdBar').addEventListener('click', function () {
       S.settings.commandBar = !(S.settings.commandBar !== false);
       this.setAttribute('aria-checked', S.settings.commandBar ? 'true' : 'false');
@@ -2749,6 +2773,7 @@
       el.classList.toggle('active', el.dataset.accent === name);
     });
     if (orb) orb.setAccent(name);
+    if (avatar3d) avatar3d.setAccent(name);
     save();
   }
 
@@ -2799,7 +2824,7 @@
   B.on('stt', handleStt);
   B.on('tts', handleTts);
   B.on('wake', handleWake);
-  B.on('level', function (d) { if (orb && d) orb.setLevel(d.v); });
+  B.on('level', function (d) { if (viz && d) viz.setLevel(d.v); });
   B.on('toast', function (d) { if (d && d.text) toast(d.text); });
   B.on('contacts', function (d) {
     var r = WA && WA.onContacts(!!(d && d.granted));
@@ -2808,7 +2833,7 @@
   });
   B.on('wa', function (d) {
     if (!d) return;
-    if (d.status === 'sent') toast('WhatsApp message sent' + (d.name ? ' to ' + d.name : ''));
+    if (d.status === 'sent') { toast('WhatsApp message sent' + (d.name ? ' to ' + d.name : '')); if (viz && viz.gesture) viz.gesture('nod'); }
     else if (d.status === 'opened') toast('WhatsApp chat opened' + (d.name ? ' for ' + d.name : ''));
     else if (d.status === 'notified') toast('Scheduled message ready — check the notification');
     else if (d.status === 'queued') toast('Scheduled message ready — tap the notification to open the chat');
@@ -2847,8 +2872,24 @@
 
   function start() {
     loadStore();
-    orb = new window.EvoxaOrb($('orb'));
-    orb.init();
+    var lowPower = (navigator.deviceMemory && navigator.deviceMemory < 2) ||
+      (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
+    if (S.settings.avatar3d !== false && !lowPower && window.EvoxaAvatar && $('avatar3d')) {
+      try {
+        avatar3d = new window.EvoxaAvatar($('avatar3d'));
+        if (!avatar3d.init()) avatar3d = null;
+      } catch (e) {
+        avatar3d = null;
+      }
+    }
+    if (avatar3d) {
+      document.body.classList.add('has-avatar');
+      viz = avatar3d;
+    } else {
+      orb = new window.EvoxaOrb($('orb'));
+      orb.init();
+      viz = orb;
+    }
     setAccent(S.settings.accent || 'cyan');
     bind();
     renderRouting();

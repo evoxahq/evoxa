@@ -23,6 +23,9 @@
 # Test dependencies — restore with pnpm install
 /tools/uitest/node_modules/
 
+# Generated avatar previews (developer aid)
+/build/preview-*.png
+
 # Local noise
 .DS_Store
 Thumbs.db

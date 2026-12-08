@@ -448,12 +448,33 @@ public final class WhatsAppKit {
         boolean a11y = autoSend && isAccessibilityEnabled(ctx);
         boolean locked = isKeyguardLocked(ctx);
         boolean awake = isInteractive(ctx);
+        boolean fullScreen = canUseFullScreenIntent(ctx);
         if (a11y) armPending(ctx, id, digits, name, message, 10 * 60 * 1000L, true);
+        try {
+            JSONObject d = new JSONObject();
+            d.put("stage", "due");
+            d.put("id", id);
+            d.put("name", name == null ? "" : name);
+            d.put("locked", locked);
+            d.put("awake", awake);
+            d.put("fullScreen", fullScreen);
+            d.put("a11y", a11y);
+            recordDiag(ctx, d);
+        } catch (Exception ignored) { }
 
-        // Preferred path: the accessibility service is bound by the system and is
-        // therefore exempt from background-activity-launch limits. It can open the
-        // WhatsApp chat itself even when Evoxa was swiped away, so delivery no
-        // longer depends on an overlay permission or a delayed activity start.
+        // A locked, sleeping phone needs the screen on before any unlock card can
+        // be seen. A short screen wake-up is the only thing an app can do without
+        // the user's authentication.
+        if (!awake) wakeScreen(ctx);
+
+        // Post the delivery card first. While locked/asleep its full-screen
+        // intent is the system-allowed way to bring the unlock card up.
+        notifyScheduled(ctx, o, locked || !awake, null);
+
+        // Preferred path when the user is already using the phone: the
+        // accessibility service is bound by the system, so it is exempt from
+        // background-activity-launch limits and can open WhatsApp with Evoxa
+        // closed. It refuses to run while the keyguard is up.
         boolean opened = a11y && EvoxaA11yService.launchPendingChat(ctx);
 
         // The alarm broadcast itself carries a short background-activity-start
@@ -484,21 +505,32 @@ public final class WhatsAppKit {
             }
         }
 
-        // Backup: ask AlarmManager to start the same activity via a system-sent
-        // PendingIntent (and, when locked/off, a full-screen notification). These
-        // are independent of the broadcast window. The accessibility service also
-        // relaunches itself from its retry loop if it reconnects late.
-        if (!opened) {
+        // Ask AlarmManager to start the same activity as a system-sent
+        // PendingIntent too. On a locked/asleep phone this is the path that
+        // reliably gets the unlock card on screen even if the direct launch was
+        // silently dropped. The activity de-duplicates by schedule id.
+        if (!opened || locked || !awake) {
             launchScheduledActivity(ctx, o, locked || !awake ? 700L : 1100L, a11y);
         }
 
-        // Keep a delivery card in every case. It is cancelled only when the
-        // accessibility service confirms the message was actually sent, so it
-        // doubles as the manual fallback if a launch was blocked. If the direct
-        // launch failed, escalate to a full-screen/heads-up alert so the user can
-        // still complete delivery with one tap.
-        notifyScheduled(ctx, o, locked || !awake || !opened, null);
         result(ctx, id, opened ? "opened" : "notified", name);
+    }
+
+    /**
+     * Turns the screen on for a few seconds so a lock-screen delivery card is
+     * visible. A secure keyguard still requires the user's unlock, but this makes
+     * the prompt immediate instead of hidden behind a dark screen.
+     */
+    @SuppressWarnings("deprecation")
+    private static void wakeScreen(Context ctx) {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm == null) return;
+            PowerManager.WakeLock wl = pm.newWakeLock(
+                    PowerManager.FULL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                            | PowerManager.ON_AFTER_RELEASE, "evoxa:wa-delivery");
+            wl.acquire(8000L);
+        } catch (Exception ignored) { }
     }
 
     /** Intent for our own launch activity that opens the prefilled chat. */

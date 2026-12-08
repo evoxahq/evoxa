@@ -27,12 +27,15 @@ import android.widget.TextView;
  */
 public class WhatsAppLaunchActivity extends Activity {
 
-    private static final long PENDING_TTL_MS = 5 * 60 * 1000L;
-    private static final long GIVE_UP_MS = 2 * 60 * 1000L;
+    private static final long PENDING_TTL_MS = 10 * 60 * 1000L;
+    private static final long GIVE_UP_MS = 5 * 60 * 1000L;
+    private static final long UNLOCK_POLL_MS = 500L;
     private static String activeId = null;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean launched = false;
+    private boolean autoSend = true;
+    private KeyguardManager keyguard = null;
     private String id = "";
     private String number = "";
     private String message = "";
@@ -47,14 +50,15 @@ public class WhatsAppLaunchActivity extends Activity {
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
 
         Intent src = getIntent();
         id = src == null ? "" : src.getStringExtra("id");
         number = src == null ? "" : src.getStringExtra("number");
         message = src == null ? "" : src.getStringExtra("message");
         givenName = src == null ? "" : src.getStringExtra("name");
-        boolean autoSend = src == null || src.getBooleanExtra("autoSend", true);
+        autoSend = src == null || src.getBooleanExtra("autoSend", true);
 
         if (id == null) id = "";
         if (number == null) number = "";
@@ -83,15 +87,44 @@ public class WhatsAppLaunchActivity extends Activity {
             return;
         }
 
-        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
-        if (km != null && km.isKeyguardLocked()) {
-            showUnlockCard(km);
+        keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (keyguard != null && keyguard.isKeyguardLocked()) {
+            showUnlockCard(keyguard);
+            watchForUnlock();
             handler.postDelayed(new Runnable() {
-                @Override public void run() { finish(); }
+                @Override public void run() {
+                    if (!launched) {
+                        // Keep the notification as the manual path; the chat is
+                        // still one tap away after any later unlock.
+                        finish();
+                    }
+                }
             }, GIVE_UP_MS);
         } else {
             launchChat();
         }
+    }
+
+    /**
+     * The unlock can happen through our own prompt, the fingerprint sensor or a
+     * PIN on the lock screen. The dismissal callback is not guaranteed for every
+     * route, so keep checking and send as soon as the keyguard is gone.
+     */
+    private void watchForUnlock() {
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (launched || isFinishing()) return;
+                boolean locked = true;
+                try {
+                    locked = keyguard != null && keyguard.isKeyguardLocked();
+                } catch (Exception ignored) { }
+                if (!locked) {
+                    launchChat();
+                } else {
+                    handler.postDelayed(this, UNLOCK_POLL_MS);
+                }
+            }
+        }, UNLOCK_POLL_MS);
     }
 
     private void showUnlockCard(final KeyguardManager km) {
