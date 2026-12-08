@@ -5,8 +5,8 @@
 Evoxa is a native Android app with a custom HUD-style interface. It talks, listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (198 KB, signed, Android 8.0+, version 2.4 / code 15)
-- **Release copy:** [`build/Evoxa-2.4.apk`](build/Evoxa-2.4.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (202 KB, signed, Android 8.0+, version 2.5 / code 16)
+- **Release copy:** [`build/Evoxa-2.5.apk`](build/Evoxa-2.5.apk)
 
 ---
 
@@ -32,7 +32,7 @@ Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evo
 ### Verify the download
 
 ```
-sha256  bf8640a67c9e8a40cdfc3e3b618b31afc43c9f12b7597788bacf82c084c2c1f7
+sha256  035d5c884dad3ce296bb89ecf561441252160ee3064e5d6952d1feeaa8ae6e4a
 ```
 
 APK signing certificate SHA-256:

@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-08** · release **2.4** (versionCode 15)
+Last updated: **2026-12-08** · release **2.5** (versionCode 15)
 
 ---
 
@@ -15,25 +15,26 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-2.4.apk`
-- SHA-256: `bf8640a67c9e8a40cdfc3e3b618b31afc43c9f12b7597788bacf82c084c2c1f7`
+- Release APK: `build/Evoxa-2.5.apk`
+- SHA-256: `035d5c884dad3ce296bb89ecf561441252160ee3064e5d6952d1feeaa8ae6e4a`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (2.4)
+## Current release highlights (2.5)
 
-- **Immediate WhatsApp sends now really send.** “Send Hii to Maa on WhatsApp”
-  opens the chat and the accessibility service types into an empty composer,
-  taps Send, and only reports success after the composer clears. A watchdog
-  starts when the arm broadcast arrives (and when the service reconnects), so a
-  slow WhatsApp cold start no longer misses the send. Failed sends are reported
-  instead of silently claiming delivery.
-- **Scheduled sends actually open WhatsApp and send.** Delivery no longer
-  depends on Accessibility being enabled before the alarm arms. When the phone
-  is unlocked, awake and Evoxa has “display over other apps”, the chat is opened
-  directly; otherwise an `AlarmManager` `getActivity` `PendingIntent` starts
-  `WhatsAppLaunchActivity` (full-screen when locked), which opens the chat and
-  arms auto-send. The notification is kept until Accessibility confirms “sent”,
-  and an at-most-once guard prevents duplicate fires.
+- **Scheduled sends now launch WhatsApp even with the app closed.** Delivery
+  first asks `EvoxaA11yService` to open the chat: an accessibility service is
+  bound by the system, so it is exempt from background-activity-launch limits.
+  This works with Evoxa swiped away and no overlay permission. If the service is
+  not live yet, `WhatsAppSendReceiver` starts `WhatsAppLaunchActivity` directly
+  during the alarm broadcast's own activity-start window. A locked or sleeping
+  phone still gets the full-screen alert (`WhatsAppLaunchActivity` is
+  `showWhenLocked`), because Android requires the user to unlock a secure device.
+  The reason for any fallback is recorded in WhatsApp diagnostics.
+- **Auto-send is confirmed, not assumed.** The pending send is armed before
+  launch. The accessibility watchdog waits for the WhatsApp composer, types only
+  when it is empty, taps Send, and reports success only after the composer
+  clears. The delivery notification stays until “sent”, and a short-lived
+  sent-id record prevents a second tap from sending the same message twice.
 - **Deep app actions** (`AppActions.java`): Chrome/Chromium/Brave/Firefox
   incognito (intent extras for every known browser, then an accessibility
   overflow-menu fallback), Google app search, alarms in the user's own Clock app
@@ -268,7 +269,7 @@ on embedded starts, minimal intent is the default, and `continuousMisses`
 escalates to the system voice screen after 10 dry turns. If the user reports
 again, ask for a fresh **Copy voice log** — it now starts with `recognizers …`.
 
-## WhatsApp implementation (2.4)
+## WhatsApp implementation (2.5)
 
 **Turn flow**
 
@@ -330,7 +331,11 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
   message input and Send control, fills the pending text if needed, taps Send,
   and clears the pending record. It only acts on a fresh, valid pending request;
   the 15-second tapping window starts at the first WhatsApp event, not at arm
-  time, so a notification opened minutes later still works.
+  time, so a notification opened minutes later still works. For scheduled sends
+  it also opens the chat itself (`launchPendingChat`): a system-bound
+  accessibility service is exempt from background-activity-launch limits, so
+  this works with Evoxa closed. It refuses to launch while the phone is locked or
+  asleep and leaves those cases to `WhatsAppLaunchActivity`.
 
 **Caveats**
 
@@ -362,7 +367,7 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
 - The parser is rule-based. Very unusual phrasings may fall through to the AI
   tool path (`whatsapp_send`), which uses the same resolver and reports
   `not-found` / `ambiguous` / `whatsapp-missing`.
-- In 2.4 the send watchdog types into the composer only when it is empty, so an
+- In 2.5 the send watchdog types into the composer only when it is empty, so an
   unsent draft the user left in the chat is never concatenated or overwritten.
 - Chrome/Brave/Firefox honour the incognito intent extras on most builds. If a
   browser ignores them, the accessibility overflow-menu fallback is best-effort:
@@ -412,7 +417,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 15 --version-name 2.4`; bump both
+The script currently hardcodes `--version-code 16 --version-name 2.5`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `EXPORT-README.md`, `SHA256SUMS.txt`
 and this file. Rebuild the source/full-project export zips last.
@@ -432,7 +437,7 @@ node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, schedulin
 node appactiontest.cjs # incognito, Google search, clock alarm/timer, command bar
 ```
 
-All eight pass as of 2.4. They mock the native layer, so they cannot catch
+All eight pass as of 2.5. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer`, `AudioRecord`, contacts, alarm or accessibility
 failures. The WhatsApp test mocks `whatsappContacts` / `whatsappSend` /
 `whatsappSchedule`; real contact matching, alarm delivery and lock-screen

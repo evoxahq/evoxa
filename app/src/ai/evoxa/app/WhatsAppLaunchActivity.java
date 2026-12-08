@@ -67,6 +67,10 @@ public class WhatsAppLaunchActivity extends Activity {
             finish();
             return;
         }
+        if (WhatsAppKit.wasSent(this, id)) {
+            finish();
+            return;
+        }
         activeId = id;
 
         if (autoSend && WhatsAppKit.isAccessibilityEnabled(this)) {

@@ -3,6 +3,7 @@ package ai.evoxa.app;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -13,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -49,12 +51,26 @@ public class EvoxaA11yService extends AccessibilityService {
         return instance != null;
     }
 
+    /**
+     * Opens the chat for the currently armed auto-send. Accessibility services
+     * are bound by the system, which exempts them from background-activity-launch
+     * restrictions, so this works with Evoxa closed and no overlay permission.
+     * Returns true only when the launch was issued.
+     */
+    public static boolean launchPendingChat(Context ctx) {
+        EvoxaA11yService svc = instance;
+        if (svc == null) return false;
+        return svc.launchPendingChat();
+    }
+
     private long lastClickAt = 0L;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pendingRetry = null;
     private long attemptStartedAt = 0L;
     private long clickedAt = 0L;
     private String attemptId = "";
+    private String launchedId = "";
+    private long launchedAt = 0L;
     private boolean tickScheduled = false;
     private BroadcastReceiver armedRx = null;
 
@@ -150,6 +166,47 @@ public class EvoxaA11yService extends AccessibilityService {
 
     // ------------------------------------------------------ send watchdog
 
+    /** Instance half of {@link #launchPendingChat(Context)}. */
+    private boolean launchPendingChat() {
+        JSONObject pending = WhatsAppKit.pending(this);
+        if (pending == null) return false;
+        if (!pending.optBoolean("autoLaunch", false)) return false;
+        String id = pending.optString("id", "");
+        if (id.isEmpty()) return false;
+        long now = System.currentTimeMillis();
+        if (id.equals(launchedId) && now - launchedAt < 15000L) return true;
+
+        // A locked or sleeping phone cannot show WhatsApp; the alarm path uses
+        // WhatsAppLaunchActivity (showWhenLocked) instead.
+        try {
+            KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) return false;
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) return false;
+        } catch (Exception ignored) { }
+
+        String number = pending.optString("number", pending.optString("digits", ""));
+        Intent chat = WhatsAppKit.chatIntent(this, number, pending.optString("message", ""));
+        if (chat == null) return false;
+        try {
+            startActivity(chat);
+            launchedId = id;
+            launchedAt = now;
+            try {
+                JSONObject d = new JSONObject();
+                d.put("stage", "a11y-launch");
+                d.put("note", "accessibility service opened the chat");
+                d.put("id", id);
+                d.put("name", pending.optString("name", ""));
+                WhatsAppKit.recordDiag(this, d);
+            } catch (Exception ignored) { }
+            scheduleSendAttempt(900);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private void scheduleSendAttempt(long delay) {
         if (pendingRetry != null) return;
         if (WhatsAppKit.pending(this) == null) return;
@@ -197,6 +254,10 @@ public class EvoxaA11yService extends AccessibilityService {
             attemptId = id;
             attemptStartedAt = 0L;
             clickedAt = 0L;
+            if (!id.equals(launchedId)) {
+                launchedId = "";
+                launchedAt = 0L;
+            }
         }
 
         long now = System.currentTimeMillis();
@@ -228,6 +289,15 @@ public class EvoxaA11yService extends AccessibilityService {
 
         List<AccessibilityNodeInfo> roots = waRoots();
         if (roots.isEmpty()) {
+            // Scheduled delivery with Evoxa closed: the service is bound by the
+            // system, so it is allowed to launch the chat itself. This is the
+            // reliable path when no activity was started by the alarm.
+            if (pending.optBoolean("autoLaunch", false)
+                    && now - armed >= 900L
+                    && launchPendingChat()) {
+                scheduleSendAttempt(1000);
+                return;
+            }
             retryOrGiveUp(pending, "no WhatsApp window");
             return;
         }
@@ -281,6 +351,8 @@ public class EvoxaA11yService extends AccessibilityService {
         attemptStartedAt = 0L;
         clickedAt = 0L;
         attemptId = "";
+        launchedId = "";
+        launchedAt = 0L;
     }
 
     private void retryOrGiveUp(JSONObject pending, String reason) {
@@ -296,6 +368,8 @@ public class EvoxaA11yService extends AccessibilityService {
             attemptStartedAt = 0L;
             clickedAt = 0L;
             attemptId = "";
+            launchedId = "";
+            launchedAt = 0L;
         }
     }
 
