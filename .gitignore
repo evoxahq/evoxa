@@ -30,3 +30,6 @@
 .DS_Store
 Thumbs.db
 *.log
+
+# Local WebGL preview page (developer aid)
+/build/avatar/
