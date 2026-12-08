@@ -29,9 +29,11 @@ public class WhatsAppLaunchActivity extends Activity {
 
     private static final long PENDING_TTL_MS = 5 * 60 * 1000L;
     private static final long GIVE_UP_MS = 2 * 60 * 1000L;
+    private static String activeId = null;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean launched = false;
+    private String id = "";
     private String number = "";
     private String message = "";
     private String givenName = "";
@@ -48,17 +50,26 @@ public class WhatsAppLaunchActivity extends Activity {
                 | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         Intent src = getIntent();
-        String id = src == null ? "" : src.getStringExtra("id");
+        id = src == null ? "" : src.getStringExtra("id");
         number = src == null ? "" : src.getStringExtra("number");
         message = src == null ? "" : src.getStringExtra("message");
         givenName = src == null ? "" : src.getStringExtra("name");
         boolean autoSend = src == null || src.getBooleanExtra("autoSend", true);
 
+        if (id == null) id = "";
         if (number == null) number = "";
         if (message == null) message = "";
         if (givenName == null) givenName = "";
 
-        if (autoSend) {
+        // The alarm and the notification can both try to launch this activity for
+        // the same schedule. Only one may drive the chat.
+        if (activeId != null && activeId.equals(id)) {
+            finish();
+            return;
+        }
+        activeId = id;
+
+        if (autoSend && WhatsAppKit.isAccessibilityEnabled(this)) {
             WhatsAppKit.armPending(this, id, number, givenName, message, PENDING_TTL_MS);
         }
 
@@ -190,6 +201,7 @@ public class WhatsAppLaunchActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (activeId != null && activeId.equals(id)) activeId = null;
         super.onDestroy();
     }
 

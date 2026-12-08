@@ -5,8 +5,8 @@
 Evoxa is a native Android app with a custom HUD-style interface. It talks, listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (182 KB, signed, Android 8.0+, version 2.3 / code 14)
-- **Release copy:** [`build/Evoxa-2.3.apk`](build/Evoxa-2.3.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (198 KB, signed, Android 8.0+, version 2.4 / code 15)
+- **Release copy:** [`build/Evoxa-2.4.apk`](build/Evoxa-2.4.apk)
 
 ---
 
@@ -32,7 +32,7 @@ Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evo
 ### Verify the download
 
 ```
-sha256  877a8bda4b5b7a392a9f53663c495993d7508de71ee44d0e462f1bf1f2775b0f
+sha256  bf8640a67c9e8a40cdfc3e3b618b31afc43c9f12b7597788bacf82c084c2c1f7
 ```
 
 APK signing certificate SHA-256:
@@ -83,8 +83,12 @@ Ask naturally — the model emits a tool call and the native layer performs it:
 - **Play a specific YouTube video:** *"Open YouTube and play Syahi"* resolves the song and opens the video directly with autoplay
 - **Skip YouTube ads:** optional accessibility helper taps the visible “Skip ad” button, even while Evoxa is in the background
 - Spotify search/play and Google Maps navigation
-- **WhatsApp messages:** *"Send Hii message to Maa on WhatsApp"* or *"Open WhatsApp and send Hii message to Maa"*. Evoxa resolves contacts (with an inline chooser for duplicates), opens the chat with the text prefilled, and can tap Send automatically when Accessibility is enabled. Missing contacts trigger a number request; the number is remembered for next time.
-- **Scheduled WhatsApp sends:** *"Send Hello to Maa on WhatsApp in 10 minutes"*, *"WhatsApp Papa at 8 pm saying I'll be late"*, *"Send this tomorrow at 9 am"*, or a full date and time. Alarms fire even when Evoxa is closed, re-arm after a reboot or app update, and work offline (WhatsApp queues the message). On a locked phone the message opens as soon as you unlock. Scheduled messages can be listed or cancelled by voice.
+- **WhatsApp messages:** *"Send Hii message to Maa on WhatsApp"* or *"Open WhatsApp and send Hii message to Maa"*. Evoxa resolves contacts (with an inline chooser for duplicates), opens the chat, and — with Accessibility enabled — types the message, taps Send, and confirms the composer cleared. Missing contacts trigger a number request; the number is remembered for next time.
+- **Scheduled WhatsApp sends:** *"Send Hello to Maa on WhatsApp in 10 minutes"*, *"WhatsApp Papa at 8 pm saying I'll be late"*, *"Send this tomorrow at 9 am"*, or a full date and time. At fire time Evoxa opens WhatsApp and auto-sends even when the app is closed; it re-arms after a reboot or app update and works offline (WhatsApp queues the message). On a locked phone the chat opens as soon as you unlock. Scheduled messages can be listed or cancelled by voice.
+- **Incognito browsing:** *"Open Chrome in incognito"*, *"Open google.com in incognito"*, *"Search cheap flights in incognito"*. Works with Chrome, Chromium, Brave and Firefox, with an Accessibility menu fallback for browsers that ignore the intent.
+- **Google app search:** *"Search best phones on Google"* opens the Google app with the query.
+- **Clock alarms and timers:** *"Set an alarm for 7:30 am"*, *"Wake me up at 6:45 pm on weekdays labelled Gym"*, *"Set a timer for 10 minutes"*. These use your own Clock app, so its labels and weekday options apply.
+- **Type commands from anywhere:** enable the command bar in Settings to get a persistent notification with an inline text field, a **Talk** voice action, and a launcher shortcut. Typing a command opens Evoxa and runs it, so you can use Evoxa with the keyboard while the app is closed.
 - Open links, dial numbers, compose SMS
 - Set system alarms and timers
 - Schedule notifications and reminders
@@ -128,13 +132,17 @@ app/
     MainActivity.java      WebView shell, TTS, continuous STT, intents,
                            alarms/reminders, streaming HTTP, JS bridge
     ReminderReceiver.java   Notification receiver for reminders
-    WhatsAppKit.java        Contact lookup, prefilled chat intents, scheduling,
-                            boot/restore, notifications
+    WhatsAppKit.java        Contact lookup, chat intents, scheduling,
+                            boot/restore, notifications, auto-send records
     WhatsAppSendReceiver.java  Alarm receiver that fires a scheduled WhatsApp send
     WhatsAppBootReceiver.java  Re-arms schedules after reboot / app update
     WhatsAppLaunchActivity.java  Lock-screen full-screen delivery screen
+    AppActions.java         Incognito, Google search, clock alarm/timer,
+                            open-app and generic UI actions
+    CommandNotifier.java    Persistent background typed-command notification
     EvoxaService.java       Foreground service for background wake/continuous voice
-    EvoxaA11yService.java   Optional YouTube skip-ad + WhatsApp Send accessibility helper
+    EvoxaA11yService.java   Optional YouTube skip-ad + WhatsApp Send watchdog
+                            + UI-step fallbacks
   res/                      Adaptive launcher icon, theme, strings
   assets/
     index.html              HUD layout
@@ -187,6 +195,7 @@ node voicetest.cjs  # mic tap, partials, reply, TTS, hands-free follow-up
 node stoptest.cjs   # STOP aborts thinking (button, notification, voice barge)
 node braintest.cjs  # keyless built-in provider + Groq reasoning request
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
+node appactiontest.cjs # incognito, Google search, alarm/timer, command bar
 ```
 
 All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end.
@@ -211,7 +220,8 @@ All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice an
 | `QUERY_ALL_PACKAGES` | Find and launch installed apps by name |
 | `WAKE_LOCK` | Keep the session alive during actions |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MICROPHONE` | Keep wake-word and continuous voice sessions alive in the background |
-| `BIND_ACCESSIBILITY_SERVICE` (optional, user-enabled) | Tap YouTube's “Skip ad” button and the Send button in a WhatsApp chat Evoxa just opened; only watches those two apps |
+| `SYSTEM_ALERT_WINDOW` | Optional “display over other apps” so a scheduled chat can open directly while Evoxa is backgrounded |
+| `BIND_ACCESSIBILITY_SERVICE` (optional, user-enabled) | Tap YouTube's “Skip ad” button, type and tap Send in a WhatsApp chat Evoxa just opened, and use in-app UI fallbacks for incognito/Clock. Declared app-specific; it ignores other apps |
 
 No SMS-reading, location, or background location access is requested. SMS opens the composer only. WhatsApp contacts are read only when you ask Evoxa to message someone and never leave the phone.
 
@@ -226,7 +236,10 @@ No SMS-reading, location, or background location access is requested. SMS opens 
 - **Vision** needs a vision-capable route (Gemini by default). A Groq-only setup with the default text model will decline image questions.
 - **Free tiers** have rate limits and can change. Evoxa falls back automatically, but all providers can be exhausted at once.
 - **Offline mode** is rule-based, not a local LLM — capable but not a full conversational model.
-- **Scheduled WhatsApp delivery** does not need Evoxa to be open. At the scheduled time a system alarm fires, then a high-priority (and, when locked, full-screen) notification opens the chat. With Accessibility enabled Evoxa taps Send; without it the chat opens with the message ready. A secure lock screen cannot be bypassed by Android — the message opens after you unlock. Allow **Notifications**, **Alarms & reminders**, and (Android 14+) **Full-screen alerts**; on Xiaomi/Oppo/Vivo also allow autostart or “no battery restrictions”. Offline sends are queued by WhatsApp itself.
+- **Scheduled WhatsApp delivery** does not need Evoxa to be open. At the scheduled time a system alarm fires and Evoxa opens WhatsApp through a system-launched activity (directly when unlocked with overlay permission). With Accessibility enabled Evoxa types and taps Send and keeps the alert until it confirms the send; without it the chat opens with the message ready. A secure lock screen cannot be bypassed by Android — the message opens after you unlock. Allow **Notifications**, **Alarms & reminders**, and (Android 14+) **Full-screen alerts**; on Xiaomi/Oppo/Vivo also allow autostart or “no battery restrictions”. Offline sends are queued by WhatsApp itself.
+- **Incognito fallback** uses Accessibility when a browser ignores incognito intent extras. It is best-effort: a very slow cold start or an OEM-renamed overflow menu can miss the retry window; the intent path normally handles Chrome, Chromium, Brave and Firefox.
+- **Clock alarms/timers** open your own Clock app, so weekday/label support depends on that app. Some OEM clocks ignore extras and create a one-shot alarm.
+- **Background command bar** is a notification with inline reply, not an overlay. Android makes the app visible to process the command, so tapping the notification or **Talk** opens Evoxa; it cannot run while Evoxa is force-stopped.
 - **No cloud sync.** Backups are manual (clipboard export/import).
 - Tested via jsdom and static verification; it has not been run on a physical Android device in this environment.
 

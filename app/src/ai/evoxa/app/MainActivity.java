@@ -8,6 +8,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.app.RemoteInput;
 import android.content.Context;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -112,6 +113,12 @@ public class MainActivity extends Activity {
     private boolean pendingWakeStart = false;
     private volatile boolean speaking = false;
     private boolean resumed = false;
+    /** A command typed from the notification (or a shortcut) waiting for the
+     *  WebView to be ready. */
+    private String pendingCommand = null;
+    private boolean pendingVoiceCommand = false;
+    private boolean pendingFocusInput = false;
+    private boolean pageReady = false;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, HttpURLConnection> httpConns = new ConcurrentHashMap<>();
@@ -298,7 +305,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                pageReady = true;
                 emit("ready", "{\"native\":true}");
+                main.postDelayed(new Runnable() {
+                    @Override public void run() { deliverPendingLaunch(); }
+                }, 320);
             }
         });
 
@@ -329,6 +340,9 @@ public class MainActivity extends Activity {
         // after an app update.
         web.clearCache(true);
         web.loadUrl("https://" + HOST + "/index.html");
+
+        handleLaunchIntent(getIntent());
+        CommandNotifier.ensureIfEnabled(this);
 
         initTts();
         requestRuntimePermissions();
@@ -372,6 +386,80 @@ public class MainActivity extends Activity {
         if (p.endsWith(".woff2")) return "font/woff2";
         if (p.endsWith(".woff")) return "font/woff";
         return "text/plain";
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleLaunchIntent(intent);
+    }
+
+    /**
+     * Reads a command typed from the persistent notification (or a shortcut) and
+     * queues it for the web app. RemoteInput replies arrive as intent results.
+     */
+    private void handleLaunchIntent(Intent intent) {
+        if (intent == null) return;
+        String command = intent.getStringExtra(CommandNotifier.EXTRA_COMMAND);
+        boolean voice = intent.getBooleanExtra(CommandNotifier.EXTRA_MIC, false);
+        boolean focus = intent.getBooleanExtra("evoxa_focus_input", false);
+        try {
+            Bundle results = RemoteInput.getResultsFromIntent(intent);
+            if (results != null) {
+                CharSequence typed = results.getCharSequence(CommandNotifier.REPLY_KEY);
+                if (typed != null && typed.toString().trim().length() > 0) {
+                    command = typed.toString();
+                }
+            }
+        } catch (Exception ignored) { }
+        if (command != null && command.trim().length() > 0) pendingCommand = command.trim();
+        if (voice) pendingVoiceCommand = true;
+        if (focus) pendingFocusInput = true;
+
+        // Consume once so a configuration change cannot replay the command.
+        intent.removeExtra(CommandNotifier.EXTRA_COMMAND);
+        intent.removeExtra(CommandNotifier.EXTRA_MIC);
+        intent.removeExtra("evoxa_focus_input");
+        try { intent.setClipData(null); } catch (Exception ignored) { }
+        // Re-post so the inline reply field resets after a command was taken.
+        if (pendingCommand != null || pendingVoiceCommand || pendingFocusInput) {
+            CommandNotifier.ensureIfEnabled(this);
+        }
+
+        if ((pendingCommand != null || pendingVoiceCommand || pendingFocusInput) && pageReady) {
+            main.postDelayed(new Runnable() {
+                @Override public void run() { deliverPendingLaunch(); }
+            }, 300);
+        }
+    }
+
+    private void deliverPendingLaunch() {
+        if (!pageReady || web == null) return;
+        if (pendingCommand != null) {
+            final String cmd = pendingCommand;
+            pendingCommand = null;
+            final String js = "window.EvoxaExternalCommand&&window.EvoxaExternalCommand("
+                    + JSONObject.quote(cmd) + ")";
+            web.post(new Runnable() {
+                @Override public void run() { web.evaluateJavascript(js, null); }
+            });
+        }
+        if (pendingVoiceCommand) {
+            pendingVoiceCommand = false;
+            main.postDelayed(new Runnable() {
+                @Override public void run() { startListening(); }
+            }, 500);
+        }
+        if (pendingFocusInput) {
+            pendingFocusInput = false;
+            web.post(new Runnable() {
+                @Override public void run() {
+                    web.evaluateJavascript(
+                            "window.EvoxaFocusInput&&window.EvoxaFocusInput()", null);
+                }
+            });
+        }
     }
 
     @Override
@@ -1936,6 +2024,29 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String openApp(String query) { return findAndLaunch(query); }
 
+        /** Deep in-app actions: incognito, Google search, alarms/timers, UI steps. */
+        @JavascriptInterface
+        public String appAction(String json) {
+            return AppActions.handle(MainActivity.this, json);
+        }
+
+        @JavascriptInterface
+        public void commandBar(boolean on) {
+            CommandNotifier.setEnabled(MainActivity.this, on);
+        }
+
+        @JavascriptInterface
+        public String commandBarStatus() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("on", CommandNotifier.enabled(MainActivity.this));
+                return o.toString();
+            } catch (Exception e) {
+                return "{\"ok\":true,\"on\":false}";
+            }
+        }
+
         // ------------------------------------------------------------ WhatsApp
 
         @JavascriptInterface
@@ -1998,6 +2109,17 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String whatsappStatus() { return WhatsAppKit.status(MainActivity.this); }
+
+        @JavascriptInterface
+        public String whatsappDiagnostics() { return WhatsAppKit.diagnostics(MainActivity.this); }
+
+        @JavascriptInterface
+        public void whatsappClearDiagnostics() { WhatsAppKit.clearDiagnostics(MainActivity.this); }
+
+        @JavascriptInterface
+        public void whatsappOpenOverlaySettings() {
+            runOnUiThread(() -> WhatsAppKit.openOverlaySettings(MainActivity.this));
+        }
 
         @JavascriptInterface
         public void whatsappSetCountry(String code) {

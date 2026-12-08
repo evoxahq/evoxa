@@ -151,6 +151,21 @@
       return { ok: false, error: 'App launch needs the Android build' };
     },
 
+    // Deep in-app actions: incognito, Google search, alarms, UI steps.
+    appAction: function (payload) {
+      if (Native) return parse(call('appAction', JSON.stringify(payload || {})));
+      return { ok: false, error: 'Deep app actions need the Android build' };
+    },
+
+    commandBar: function (on) {
+      if (Native) { call('commandBar', !!on); return; }
+    },
+
+    commandBarStatus: function () {
+      if (Native) return parse(call('commandBarStatus') || '{}');
+      return { ok: true, on: false };
+    },
+
     playYouTube: function (q, videoUrl) {
       if (Native) {
         // Native @JavascriptInterface methods do not support overloads. Use the
@@ -230,6 +245,19 @@
     whatsappStatus: function () {
       if (Native) return parse(call('whatsappStatus') || '{}');
       return { ok: false };
+    },
+
+    whatsappDiagnostics: function () {
+      if (Native) return parse(call('whatsappDiagnostics') || '{}');
+      return { ok: false };
+    },
+
+    whatsappClearDiagnostics: function () {
+      if (Native) call('whatsappClearDiagnostics');
+    },
+
+    whatsappOpenOverlaySettings: function () {
+      if (Native) call('whatsappOpenOverlaySettings');
     },
 
     whatsappSetCountry: function (code) {

@@ -287,6 +287,56 @@
         alist.appendChild(row);
       });
     }
+    renderWaDiag();
+  }
+
+  function renderWaDiag() {
+    if (!$('waDiag')) return;
+    var d = B.whatsappDiagnostics ? B.whatsappDiagnostics() : null;
+    var state = $('waDiagState');
+    if (!d || d.ok === false) {
+      if (state) state.textContent = 'unavailable';
+      $('waDiag').textContent = 'Delivery diagnostics need the Android build.';
+      return;
+    }
+    var p = d.pending || null;
+    var events = d.events || [];
+    var head = [];
+    head.push(d.a11y
+      ? (d.service ? 'Accessibility connected' : 'Accessibility enabled · service starting')
+      : 'Accessibility off');
+    head.push(d.overlay ? 'background launch allowed' : 'background launch blocked');
+    head.push(d.notifications === false ? 'alerts off' : 'alerts on');
+    if (p) {
+      var age = Math.max(0, Math.round((Date.now() - (p.armedAt || Date.now())) / 1000));
+      head.push('pending: ' + (p.name || p.digits || p.number || 'contact') + ' · armed ' + age + 's ago');
+    } else {
+      head.push('no pending send');
+    }
+
+    if (state) {
+      if (p) state.textContent = 'armed';
+      else if (events.length) {
+        var e0 = events[0];
+        state.textContent = 'last: ' + (e0.status || e0.note || e0.stage || 'event');
+      } else state.textContent = 'idle';
+    }
+
+    var html = head.join('<br>');
+    if (events.length) {
+      html += '<br><br>' + events.slice(0, 7).map(function (e) {
+        var when = '';
+        try { when = new Date(e.at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); } catch (x) { }
+        var label = e.status ? ('result: ' + e.status) : (e.note || e.stage || 'event');
+        var extra = [];
+        if (e.fieldText) extra.push('composer “' + String(e.fieldText).slice(0, 48) + '”');
+        if (e.sendId) extra.push(String(e.sendId).split('/').pop());
+        return when + ' · ' + esc(label) + (extra.length ? ' · ' + esc(extra.join(' · ')) : '');
+      }).join('<br>');
+    } else {
+      html += '<br><br>No auto-send observations yet. Send a WhatsApp message, then check here.';
+    }
+    $('waDiag').innerHTML = html;
   }
 
   // ------------------------------------------------------------------ sound
@@ -573,7 +623,7 @@
       'You can act on the real device through tools. Tools are executed natively. Use them whenever the user asks for an action or when live data is needed — do not claim an action without a tool result.',
       'TOOL PROTOCOL: To call a tool, output exactly one tag per action, on its own line:\n<tool name="TOOL_NAME">{"arg":"value"}</tool>\nYou may output several. Never show the tag syntax to the user; never invent results. You will then receive TOOL RESULTS and must answer naturally using them. Do not repeat a successful tool call.',
       'Available tools:\n' + AI.TOOL_HELP,
-      'Action rules (critical):\n- For "open X and play/search Y on YouTube" use play_youtube with the exact query (example: <tool name="play_youtube">{"query":"Syahi song"}</tool>). Do NOT only open_app YouTube.\n- For Spotify use play_spotify. For places/navigation use open_maps.\n- For anything about sending a WhatsApp message use whatsapp_send with {"to":"contact name or number","message":"..."} and, for delayed sends, add "when" (for example "in 10 minutes", "tomorrow at 9 am", "on 12 Dec at 8 pm") or delaySeconds/at. NEVER answer a WhatsApp send request by only calling open_app. If the contact is ambiguous or missing, the tool reports it — ask the user which contact or phone number, then call again. Use whatsapp_schedules to list and whatsapp_cancel to cancel scheduled messages.\n- Plain "open WhatsApp" with no message may use open_app. For "search ..." on web use web_search.\n- If the user gives a multi-step command, execute the needed tools in order.\n- After tool results, reply with one short confirmation of what was done.\n- Prefer a tool over guessing for device state, time-sensitive facts, weather and news.\n- For calls or anything destructive, confirm intent first unless the user was explicit. Sending an explicitly dictated WhatsApp message is allowed without a second confirmation.\n- Use web_search for anything current or factual you are unsure about; cite the source briefly.\n- Remember durable preferences or personal facts with the remember tool.\n- Format for a phone screen: short paragraphs, markdown, code blocks for code. No emoji unless the user uses them.\n- If a tool fails, say so plainly and offer the closest alternative.\n' + modeRule,
+      'Action rules (critical):\n- For "open X and play/search Y on YouTube" use play_youtube with the exact query (example: <tool name="play_youtube">{"query":"Syahi song"}</tool>). Do NOT only open_app YouTube.\n- For incognito/private browsing use app_action with {"type":"incognito","app":"Chrome","url":"optional"}. For "search X on Google" use app_action with {"type":"search","query":"X"} (not web_search, which is for you to read the web). For a system alarm/timer use app_action {"type":"alarm","hour":7,"minute":30,"label":"Gym"} or {"type":"timer","seconds":600} so it lands in the user\'s own Clock app. For actions inside an app that has no public intent, use app_action {"type":"ui","steps":[...]} with tap/type/wait steps and tell the user Accessibility must be on.\n- For Spotify use play_spotify. For places/navigation use open_maps.\n- For anything about sending a WhatsApp message use whatsapp_send with {"to":"contact name or number","message":"..."} and, for delayed sends, add "when" (for example "in 10 minutes", "tomorrow at 9 am", "on 12 Dec at 8 pm") or delaySeconds/at. NEVER answer a WhatsApp send request by only calling open_app. If the contact is ambiguous or missing, the tool reports it — ask the user which contact or phone number, then call again. Use whatsapp_schedules to list and whatsapp_cancel to cancel scheduled messages.\n- Plain "open WhatsApp" with no message may use open_app. For "search ..." on web use web_search.\n- If the user gives a multi-step command, execute the needed tools in order.\n- After tool results, reply with one short confirmation of what was done.\n- Prefer a tool over guessing for device state, time-sensitive facts, weather and news.\n- For calls or anything destructive, confirm intent first unless the user was explicit. Sending an explicitly dictated WhatsApp message is allowed without a second confirmation.\n- Use web_search for anything current or factual you are unsure about; cite the source briefly.\n- Remember durable preferences or personal facts with the remember tool.\n- Format for a phone screen: short paragraphs, markdown, code blocks for code. No emoji unless the user uses them.\n- If a tool fails, say so plainly and offer the closest alternative.\n' + modeRule,
       S.pendingImage ? 'The user attached a camera image with this message. Describe only what you can actually see, and answer their question about it.' : ''
     ].filter(Boolean).join('\n\n');
   }
@@ -583,6 +633,15 @@
   function friendlyTool(name, args, result) {
     var map = {
       open_app: function () { return result.ok ? 'Opened ' + (result.app || 'app') : 'App not found'; },
+      app_action: function () {
+        if (!result.ok) return 'App action failed';
+        if (result.type === 'incognito') return 'Incognito: ' + (result.app || 'browser');
+        if (result.type === 'search') return 'Searched Google';
+        if (result.type === 'alarm') return 'Alarm set' + (result.label ? ' · ' + result.label : '');
+        if (result.type === 'timer') return 'Timer started';
+        if (result.type === 'ui') return 'Ran ' + (result.steps || 0) + ' screen steps';
+        return 'App action done';
+      },
       play_youtube: function () { return result.ok ? 'Opened YouTube: ' + (args.query || '') : 'YouTube failed'; },
       play_spotify: function () { return result.ok ? 'Opened Spotify: ' + (args.query || '') : 'Spotify failed'; },
       open_maps: function () { return result.ok ? 'Opened Maps' : 'Maps failed'; },
@@ -622,6 +681,9 @@
   function normalizeToolName(name) {
     var aliases = {
       launch_app: 'open_app', open: 'open_app', app: 'open_app',
+      app_action: 'app_action', deep_action: 'app_action', incognito: 'app_action',
+      private_browse: 'app_action', google_search: 'app_action', ui_steps: 'app_action',
+      screen_action: 'app_action',
       youtube: 'play_youtube', play_on_youtube: 'play_youtube', youtube_search: 'play_youtube', play_video: 'play_youtube',
       spotify: 'play_spotify', play_on_spotify: 'play_spotify', play_music: 'play_youtube',
       maps: 'open_maps', navigate: 'open_maps', directions: 'open_maps',
@@ -653,6 +715,7 @@
     try {
       switch (name) {
         case 'open_app': return B.openApp(args.q || args.app || args.name || args.query || '');
+        case 'app_action': return B.appAction(args);
         case 'play_youtube': {
           var qy = args.query || args.q || args.song || args.video || args.name || args.text || '';
           var direct = args.url || args.videoUrl || '';
@@ -754,6 +817,83 @@
       .trim();
   }
 
+  // ------------------------------------------- deep app-action primitives
+
+  function parseClockTime(s) {
+    var m = /(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?/i.exec(String(s || ''));
+    if (!m) return null;
+    var h = parseInt(m[1], 10);
+    var min = m[2] ? parseInt(m[2], 10) : 0;
+    var ap = String(m[3] || '').toLowerCase().replace(/\./g, '');
+    if (isNaN(h) || isNaN(min) || h > 23 || min > 59) return null;
+    if (ap) {
+      if (h < 1 || h > 12) return null;
+      if (h === 12) h = 0;
+      if (ap === 'pm') h += 12;
+    }
+    return { hour: h, minute: min };
+  }
+
+  function parseAlarmDays(s) {
+    var low = String(s || '').toLowerCase();
+    var out = [];
+    if (/\b(every\s*day|daily)\b/.test(low)) return [1, 2, 3, 4, 5, 6, 7];
+    if (/\b(weekdays?|mon(?:day)?\s*(?:to|-|through)\s*fri(?:day)?)\b/.test(low)) return [2, 3, 4, 5, 6];
+    if (/\bweekends?\b/.test(low)) return [1, 7];
+    var names = [
+      ['sunday', 1, 'sun'], ['monday', 2, 'mon'], ['tuesday', 3, 'tue'],
+      ['wednesday', 4, 'wed'], ['thursday', 5, 'thu'], ['friday', 6, 'fri'],
+      ['saturday', 7, 'sat']
+    ];
+    names.forEach(function (n) {
+      if (new RegExp('\\b(?:' + n[0] + '|' + n[2] + ')\\b', 'i').test(low)) out.push(n[1]);
+    });
+    return out;
+  }
+
+  function parseDuration(strings) {
+    var s = String(strings || '');
+    var total = 0;
+    var found = false;
+    var re = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/ig;
+    var m;
+    while ((m = re.exec(s))) {
+      var n = parseFloat(m[1]);
+      var unit = m[2].toLowerCase();
+      if (!isFinite(n) || n <= 0) continue;
+      found = true;
+      if (unit.charAt(0) === 'h') total += n * 3600;
+      else if (unit.charAt(0) === 'm') total += n * 60;
+      else total += n;
+    }
+    if (!found) {
+      var bare = /^(\d{1,4})$/.exec(s.trim());
+      if (bare) { total = parseInt(bare[1], 10) * 60; found = true; }
+    }
+    return found ? Math.round(total) : null;
+  }
+
+  function findBrowseUrl(s) {
+    var m = /(https?:\/\/[^\s]+|(?:[a-z0-9-]+\.)+(?:com|net|org|in|io|co|app|dev|me|ai|edu|gov|info|biz|xyz|site|online|shop|tv|ly|gg)(?:\/[^\s]*)?)/i.exec(String(s || ''));
+    return m ? m[1] : '';
+  }
+
+  function browserHint(s) {
+    var low = String(s || '').toLowerCase();
+    if (/\bbrave\b/.test(low)) return 'Brave';
+    if (/\bedge\b/.test(low)) return 'Edge';
+    if (/\b(samsung|internet)\b/.test(low)) return 'Samsung Internet';
+    if (/\b(firefox|mozilla)\b/.test(low)) return 'Firefox';
+    if (/\bchrome\b/.test(low)) return 'Chrome';
+    return '';
+  }
+
+  function clockText(hour, minute) {
+    var h = hour % 12; if (h === 0) h = 12;
+    var mm = (minute < 10 ? '0' : '') + minute;
+    return h + ':' + mm + ' ' + (hour < 12 ? 'AM' : 'PM');
+  }
+
   // Fast, deterministic actions that should never depend on a cloud round trip.
   async function tryFastAction(text) {
     var t = stripCommand(text);
@@ -765,6 +905,100 @@
     if (WA && WA.isWhatsApp(t)) {
       var wa = WA.handle(t);
       if (wa) return wa;
+    }
+
+    // Incognito / private browsing, intent-first with an on-screen fallback.
+    if (/\b(incognito|private\s+(?:browsing|tab|window|mode)|privately)\b/i.test(low)
+        && /\b(open|browse|go|search|visit|launch|start|in)\b/i.test(low)) {
+      var secretQuery = /(?:search|look\s*up|find)\s+(?:for\s+)?(.+?)\s+(?:in|on)\s+(?:google\s+)?(?:incognito|private)/i.exec(t);
+      var secretUrl = findBrowseUrl(t);
+      if (!secretUrl && secretQuery) {
+        secretUrl = 'https://www.google.com/search?q=' + encodeURIComponent(secretQuery[1].trim());
+      }
+      var ir = B.appAction({
+        type: 'incognito',
+        app: browserHint(t),
+        url: secretUrl || ''
+      });
+      if (ir && ir.ok) {
+        return { text: 'Opened **' + (ir.app || 'Chrome') + '** in incognito' +
+          (secretQuery ? ' and searched for **' + secretQuery[1].trim() + '**' : secretUrl ? ' at ' + secretUrl : '') + '.' };
+      }
+      return { text: 'I could not open an incognito tab: ' + ((ir && ir.error) || 'no browser found') + '.' };
+    }
+
+    // Search inside the Google app itself (not a silent web lookup).
+    var google = /^(?:google|search\s+google\s+for|google\s+search\s+for)\s+(.+)$/i.exec(t)
+      || /^search\s+(?:for\s+)?(.+?)\s+(?:on|in|using)\s+(?:the\s+)?google(?:\s+app)?$/i.exec(t)
+      || /^(?:open\s+google(?:\s+app)?\s+and\s+)?(?:search|look\s+up)\s+(?:for\s+)?(.+?)\s+(?:on|in)\s+(?:the\s+)?google(?:\s+app)?$/i.exec(t);
+    if (google) {
+      var gq = (google[1] || '').replace(/\s+(?:on|in)\s+(?:the\s+)?google(?:\s+app)?$/i, '').trim();
+      if (gq) {
+        var gr = B.appAction({ type: 'search', query: gq });
+        if (gr && gr.ok) return { text: 'Searching Google for **' + gq + '**.' };
+        return { text: 'I could not open Google search: ' + ((gr && gr.error) || 'unknown error') + '.' };
+      }
+    }
+
+    // Alarm in the phone's own Clock app.
+    if (/^(?:set|create|make|add)\s+(?:an?\s+)?alarm\s*$/i.test(t)) {
+      return { text: 'What time should I set the alarm for?' };
+    }
+    if (/^(?:(?:set|start|create|put)\s+)?(?:a\s+)?timer\s*$/i.test(t)) {
+      return { text: 'How long should the timer be?' };
+    }
+    var alarm = /^(?:set|create|make|add)\s+(?:an?\s+)?alarm\s+(?:for|at)\s+(.+)$/i.exec(t)
+      || /^wake\s+me(?:\s+up)?\s+(?:at|for)\s+(.+)$/i.exec(t)
+      || /^(?:alarm|wake\s+me)\s+(?:for|at)\s+(.+)$/i.exec(t);
+    if (alarm) {
+      var at = parseClockTime(alarm[1]);
+      if (at) {
+        var days = parseAlarmDays(t);
+        var alarmLabel = String(alarm[1])
+          .replace(/\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\b/i, ' ')
+          .replace(/\b(?:every\s*day|daily|weekdays?|weekends?|tomorrow|today|on|for|at|labelled|labeled|called|named)\b/ig, ' ')
+          .replace(/\b(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/ig, ' ')
+          .replace(/[.,]+$/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim() || 'Evoxa alarm';
+        var ar = B.appAction({
+          type: 'alarm', hour: at.hour, minute: at.minute,
+          label: alarmLabel, days: days
+        });
+        if (ar && ar.ok) {
+          return { text: 'Alarm set for **' + clockText(at.hour, at.minute) + '**' +
+            (days.length && days.length < 7 ? ' on selected days' : days.length === 7 ? ' every day' : '') +
+            ' in ' + (ar.app || 'Clock') + '.' };
+        }
+        return { text: 'I could not set that alarm: ' + ((ar && ar.error) || 'no Clock app found') + '.' };
+      }
+    }
+
+    // Timer in the phone's own Clock app.
+    var timer = /^(?:set|start|create|put)\s+(?:a\s+)?timer\s+(?:for\s+)?(.+)$/i.exec(t)
+      || /^timer\s+(?:for\s+)?(.+)$/i.exec(t)
+      || /^(?:set|start|create|put)\s+(?:a\s+)?(.+?)\s+timer$/i.exec(t)
+      || /^(?:a\s+)?(\d[^,]*?)\s+timer$/i.exec(t);
+    if (timer) {
+      var secs = parseDuration(timer[1]);
+      if (secs && secs > 0) {
+        var timerLabel = String(timer[1])
+          .replace(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/ig, ' ')
+          .replace(/\b(?:for|at|labelled|labeled|called|named)\b/ig, ' ')
+          .replace(/[.,]+$/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim() || 'Evoxa timer';
+        var tr = B.appAction({ type: 'timer', seconds: secs, label: timerLabel });
+        if (tr && tr.ok) {
+          var pretty = secs >= 3600
+            ? (Math.floor(secs / 3600) + 'h ' + Math.round((secs % 3600) / 60) + 'm')
+            : secs >= 60
+              ? (Math.floor(secs / 60) + ' min' + (secs % 60 ? ' ' + (secs % 60) + ' sec' : ''))
+              : (secs + ' sec');
+          return { text: 'Timer started for **' + pretty + '** in ' + (tr.app || 'Clock') + '.' };
+        }
+        return { text: 'I could not start that timer: ' + ((tr && tr.error) || 'no Clock app found') + '.' };
+      }
     }
 
     var yt = /(?:open\s+youtube\s+(?:and\s+)?(?:play|search|find)\s+(.+))|(?:(?:play|search|find)\s+(.+?)\s+(?:on|in|on the)\s+youtube)|(?:youtube\s+(?:play|search|find)\s+(.+))/i.exec(t);
@@ -1169,6 +1403,7 @@
     if ($('swBargeIn')) $('swBargeIn').setAttribute('aria-checked', s.bargeIn === false ? 'false' : 'true');
     $('swHaptics').setAttribute('aria-checked', s.haptics ? 'true' : 'false');
     $('swSound').setAttribute('aria-checked', s.sound ? 'true' : 'false');
+    if ($('swCmdBar')) $('swCmdBar').setAttribute('aria-checked', s.commandBar === false ? 'false' : 'true');
     if ($('swWaAuto')) $('swWaAuto').setAttribute('aria-checked', s.waAutoSend === false ? 'false' : 'true');
     if ($('waCountry')) $('waCountry').value = s.waCountry ? '+' + String(s.waCountry).replace(/^\+/, '') : '';
     $('voiceRate').value = s.rate;
@@ -2320,6 +2555,16 @@
       this.setAttribute('aria-checked', S.settings.sound ? 'true' : 'false');
       save(); if (S.settings.sound) SFX.receive();
     });
+    if ($('swCmdBar')) $('swCmdBar').addEventListener('click', function () {
+      S.settings.commandBar = !(S.settings.commandBar !== false);
+      this.setAttribute('aria-checked', S.settings.commandBar ? 'true' : 'false');
+      save();
+      if (B.commandBar) B.commandBar(S.settings.commandBar);
+      toast(S.settings.commandBar
+        ? 'Keep the “Type a command” notification so you can message Evoxa from anywhere'
+        : 'Command notification hidden');
+      haptic(8);
+    });
 
     $('voiceSelect').addEventListener('change', function (e) {
       S.settings.voice = e.target.value;
@@ -2436,6 +2681,19 @@
     if ($('btnWaBattery')) $('btnWaBattery').addEventListener('click', function () {
       B.whatsappOpenBatterySettings();
       toast('Allow Evoxa to run without battery restrictions so alarms are not cancelled');
+    });
+    if ($('btnWaOverlay')) $('btnWaOverlay').addEventListener('click', function () {
+      if (B.whatsappOpenOverlaySettings) B.whatsappOpenOverlaySettings();
+      toast('Allow “Display over other apps” so scheduled messages can open WhatsApp in the background');
+    });
+    if ($('btnWaDiag')) $('btnWaDiag').addEventListener('click', function () {
+      renderWaDiag();
+      toast('Delivery state refreshed');
+    });
+    if ($('btnWaDiagClear')) $('btnWaDiagClear').addEventListener('click', function () {
+      if (B.whatsappClearDiagnostics) B.whatsappClearDiagnostics();
+      renderWaDiag();
+      toast('Delivery log cleared');
     });
     if ($('btnWaCancelAll')) $('btnWaCancelAll').addEventListener('click', function () {
       var r = B.whatsappCancelAll ? B.whatsappCancelAll() : null;
@@ -2558,6 +2816,7 @@
     else if (d.status === 'timeout') toast('WhatsApp opened, but I could not tap Send — press Send', true);
     else if (d.status === 'failed') toast('Scheduled WhatsApp message failed', true);
     renderWaSettings();
+    renderWaDiag();
   });
 
   window.EvoxaUI = {
@@ -2569,6 +2828,21 @@
       if (!$('inputBar').hidden) { showInput(false); return true; }
       return false;
     }
+  };
+
+  // A command typed into the persistent notification (or a launcher shortcut).
+  window.EvoxaExternalCommand = function (text) {
+    var t = String(text || '').trim();
+    if (!t) return false;
+    showInput(true);
+    send(t, {});
+    return true;
+  };
+
+  window.EvoxaFocusInput = function () {
+    showInput(true);
+    try { $('input').focus(); } catch (e) { }
+    return true;
   };
 
   function start() {
@@ -2590,7 +2864,9 @@
     B.configureTts({ voice: S.settings.voice, rate: S.settings.rate, pitch: S.settings.pitch });
     if (B.setBargeIn) B.setBargeIn(S.settings.bargeIn !== false);
     if (S.settings.waCountry && B.whatsappSetCountry) B.whatsappSetCountry(S.settings.waCountry);
+    if (B.commandBar) B.commandBar(S.settings.commandBar !== false);
     renderWaSettings();
+    renderWaDiag();
     B.keepAwake(true);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && S.continuous && !S.listening && !S.speaking) {

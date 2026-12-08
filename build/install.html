@@ -55,18 +55,18 @@
     <h1>EVOXA</h1>
     <p class="sub">PERSONAL INTELLIGENCE · FREE STACK</p>
 
-    <a class="dl" href="Evoxa-2.3.apk" download>Download Evoxa 2.3 APK</a>
-    <div class="meta">182 KB · Android 8.0+ · signed · version 2.3 (code 14)</div>
+    <a class="dl" href="Evoxa-2.4.apk" download>Download Evoxa 2.4 APK</a>
+    <div class="meta">198 KB · Android 8.0+ · signed · version 2.4 (code 15)</div>
 
     <div class="steps">
-      <b>WHAT'S NEW IN 2.3</b>
+      <b>WHAT'S NEW IN 2.4</b>
       <ol>
-        <li><b>Scheduled messages now fire with Evoxa closed.</b> The old alarm tried to open WhatsApp from the background, which Android 10+ blocks. Delivery now uses a system-launched notification, so it works after you swipe Evoxa away.</li>
-        <li><b>Locked phone support.</b> If the screen is off or locked, a full-screen alert wakes the phone and shows the message. Unlock and the chat opens; with Accessibility, Send is tapped for you. (Android never lets an app bypass a secure lock.)</li>
-        <li><b>Survives reboots and updates.</b> Schedules are restored after a reboot, app update, clock change, or app relaunch.</li>
-        <li><b>Works offline.</b> No internet is needed at send time — WhatsApp queues the message and delivers it when you reconnect.</li>
-        <li><b>Reliable timing and setup shortcuts.</b> Exact alarm-clock scheduling, plus in-app buttons for Notifications, Lock-screen alerts, Alarms &amp; reminders and battery optimization, with live status.</li>
-        <li><b>Everything from 2.2 included:</b> both WhatsApp prompt styles, contact chooser, saved numbers, scheduled list/cancel, and all voice work.</li>
+        <li><b>Immediate WhatsApp sends actually send.</b> Evoxa now waits for the chat to finish opening, types into an empty message box, taps Send, and only confirms after the box clears. Slow WhatsApp starts no longer lose the message, and failures are reported instead of pretending success.</li>
+        <li><b>Scheduled sends actually open WhatsApp and send.</b> Delivery no longer needs Accessibility to be on when the alarm is set. Evoxa opens the chat through a system-launched activity even when Evoxa is closed, keeps the alert until the send is confirmed, and prevents duplicate sends.</li>
+        <li><b>Deep app actions.</b> Chrome, Chromium, Brave and Firefox incognito (with an Accessibility menu fallback); Google app search; alarms with weekday and label in your own Clock app; timers.</li>
+        <li><b>Type commands while the app is closed.</b> Turn on the command bar for a persistent notification with an inline text field, a <b>Talk</b> voice action and a launcher shortcut. Typing a command opens Evoxa and runs it.</li>
+        <li><b>WhatsApp diagnostics.</b> The WhatsApp panel shows accessibility vs service state, background-launch status, the pending auto-send record and the last auto-send observations.</li>
+        <li><b>Everything from 2.3 included:</b> reliable scheduled delivery with the app closed, locked-phone support, reboot restore and offline sends, plus all earlier voice and WhatsApp work.</li>
       </ol>
     </div>
 
@@ -78,7 +78,8 @@
         <li>Open the download and allow <b>Install unknown apps</b>.</li>
         <li>Launch Evoxa. Tap the mic once and allow microphone access — it keeps listening until you tap the mic again or press STOP — and it keeps listening when the app is in the background. The built-in brain works with no key; add a free key later for faster replies.</li>
         <li>For WhatsApp auto-send, enable Evoxa in <b>Settings → Accessibility</b>. Without it, Evoxa opens the chat with the message ready and you tap Send.</li>
-        <li>For scheduled messages allow <b>Notifications</b>, <b>Alarms &amp; reminders</b> (Android 12+), and on Android 14+ <b>Full-screen alerts</b>. The WhatsApp settings panel has a button for each.</li>
+        <li>For scheduled messages allow <b>Notifications</b>, <b>Alarms &amp; reminders</b> (Android 12+), and on Android 14+ <b>Full-screen alerts</b>. Optionally allow <b>Display over other apps</b> so an unlocked phone opens the chat directly. The WhatsApp settings panel has a button for each.</li>
+        <li>To type commands while Evoxa is closed, turn on <b>Command bar</b> in Settings. Use its notification, the <b>Talk</b> action, or the launcher shortcut.</li>
         <li>On Xiaomi/Redmi, Oppo/Realme, Vivo or Samsung, also allow Evoxa to autostart or run without battery restrictions — otherwise the system can cancel alarms after a swipe-away.</li>
         <li>If the mic still fails, allow Microphone for the <b>Google</b> app in Android settings, or turn on <b>Voice → Phone voice input</b>.</li>
       </ol>
@@ -87,13 +88,13 @@
     <div class="steps">
       <b>PROJECT EXPORT</b>
       <ol>
-        <li><a href="Evoxa-source-v2.3.zip" download>Source + all APKs (2.4 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
-        <li><a href="Evoxa-full-project-v2.3.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
+        <li><a href="Evoxa-source-v2.4.zip" download>Source + all APKs (2.7 MB)</a> — app source, assets, tests, docs, keystore and every release APK.</li>
+        <li><a href="Evoxa-full-project-v2.4.zip" download>Complete project (107 MB)</a> — the above plus the bundled Android build toolchain and offline test dependencies.</li>
       </ol>
     </div>
 
     <div class="foot">
-      SHA-256<br><code>6352986155babe7d43f1015106af979f959a207d3aa94ccac99e6d6ea7ddadec</code>
+      SHA-256<br><code>bf8640a67c9e8a40cdfc3e3b618b31afc43c9f12b7597788bacf82c084c2c1f7</code>
     </div>
   </main>
 </body>

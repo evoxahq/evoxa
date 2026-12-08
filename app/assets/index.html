@@ -25,7 +25,7 @@
     <div class="boot-tag">ADAPTIVE PERSONAL INTELLIGENCE</div>
     <div class="boot-log" id="bootLog"></div>
     <div class="boot-track"><i id="bootBar"></i></div>
-    <div class="boot-foot">FREE STACK · ON-DEVICE CORE · v2.3</div>
+    <div class="boot-foot">FREE STACK · ON-DEVICE CORE · v2.4</div>
   </div>
 </div>
 
@@ -35,7 +35,7 @@
     <div class="brand">
       <span class="brand-mark"><i></i></span>
       <span class="brand-name">EVOXA</span>
-      <span class="brand-ver">2.3</span>
+      <span class="brand-ver">2.4</span>
     </div>
     <div class="top-right">
       <span class="stat" id="netStat"><i></i><b id="netText">LINK</b></span>
@@ -276,11 +276,15 @@
         <div><b>Interface sounds</b><span>Soft sci-fi blips</span></div>
         <button class="switch" id="swSound" role="switch" aria-checked="true"><i></i></button>
       </div>
+      <div class="toggle-row">
+        <div><b>Type commands from anywhere</b><span>Keeps a notification with a reply field, even when Evoxa is closed.</span></div>
+        <button class="switch" id="swCmdBar" role="switch" aria-checked="true"><i></i></button>
+      </div>
       <div class="section-head"><h3>Device</h3><span id="deviceModel">--</span></div>
       <div class="device-grid" id="deviceGrid"></div>
       <button class="btn ghost" id="btnPermissions">Open app permissions</button>
-      <button class="btn ghost" id="btnA11y">Accessibility helper (YouTube + WhatsApp)</button>
-      <div class="callout">Optional: enable Evoxa in Accessibility to auto-tap YouTube's “Skip ad” button and the Send button in a WhatsApp chat Evoxa just opened. It only watches those apps.</div>
+      <button class="btn ghost" id="btnA11y">Accessibility helper (apps + WhatsApp)</button>
+      <div class="callout">Optional: enable Evoxa in Accessibility to auto-tap YouTube's “Skip ad” button, the Send button in a WhatsApp chat Evoxa opened, and menu items for deep actions such as Chrome incognito. It only acts when Evoxa asked it to.</div>
 
       <div class="section-head"><h3>WhatsApp</h3><span id="waStatus">checking…</span></div>
       <div class="toggle-row">
@@ -298,17 +302,24 @@
         <button class="btn ghost" id="btnWaFullScreen">Lock-screen alerts</button>
       </div>
       <button class="btn ghost" id="btnWaBattery">Keep alarms running</button>
+      <button class="btn ghost" id="btnWaOverlay">Allow background launch</button>
+      <div class="section-head"><h3>Delivery diagnostics</h3><span id="waDiagState">idle</span></div>
+      <div class="callout" id="waDiag">No send attempted yet in this session.</div>
+      <div class="duo">
+        <button class="btn ghost" id="btnWaDiag">Check delivery</button>
+        <button class="btn ghost" id="btnWaDiagClear">Clear log</button>
+      </div>
       <div class="section-head"><h3>Scheduled messages</h3><span id="waSchedCount">0</span></div>
       <div class="list" id="waSchedList"></div>
       <button class="btn ghost" id="btnWaCancelAll">Cancel all scheduled</button>
       <div class="section-head"><h3>Saved WhatsApp numbers</h3><span id="waAliasCount">0</span></div>
       <div class="list" id="waAliasList"></div>
-      <div class="callout">Try: “Send Hii message to Maa on WhatsApp”, “WhatsApp Papa at 8 pm saying I'll call later”, or “Open WhatsApp and send Hii message to Maa”. Contacts are read on this phone only and are never uploaded.<br><br>Scheduled messages fire even when Evoxa is closed, survive a reboot, and work offline — WhatsApp queues the message until you are back online. On a locked phone, the message opens as soon as you unlock. Without Accessibility, the chat opens with the text ready so you tap Send.</div>
+      <div class="callout">Try: “Send Hii message to Maa on WhatsApp”, “WhatsApp Papa at 8 pm saying I'll call later”, or “Open WhatsApp and send Hii message to Maa”. Contacts are read on this phone only and are never uploaded.<br><br>Scheduled messages fire even when Evoxa is closed, survive a reboot, and work offline — WhatsApp queues the message until you are back online. On a locked phone, the message opens as soon as you unlock. Without Accessibility, the chat opens with the text ready so you tap Send.<br><br>Deep actions: “Open Chrome in incognito”, “Search best phones on Google”, “Set an alarm for 7:30 am”, “Set a timer for 10 minutes”.</div>
 
       <div class="section-head"><h3>About</h3></div>
       <div class="about">
         <div class="about-mark">E</div>
-        <div><b>Evoxa 2.3</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, WhatsApp actions and a built-in free brain — no key required. No subscription. No tracking.</p></div>
+        <div><b>Evoxa 2.4</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, WhatsApp actions, deep app control and a built-in free brain — no key required. No subscription. No tracking.</p></div>
       </div>
       <button class="btn ghost" id="btnOnboard">Re-run setup</button>
     </div>

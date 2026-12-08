@@ -71,6 +71,7 @@
 
   var TOOL_HELP = [
     'open_app {"q":"app name"} — launch an installed app',
+    'app_action {"type":"incognito|search|alarm|timer|open|ui","app":"Chrome","url":"https://…","query":"…","hour":7,"minute":30,"seconds":600,"package":"com.example","steps":[{"tap":"Menu"},{"tap":"New Incognito tab"}]} — deep action inside another app: incognito browsing, Google search, alarm/timer in the user\'s Clock app, launch a package, or tap/type labels on screen (needs Accessibility)',
     'play_youtube {"query":"song or video name"} — open YouTube and search/play that exact query (USE THIS for "play X on YouTube")',
     'play_spotify {"query":"song/artist"} — search/play on Spotify',
     'open_maps {"query":"place"} — open location in Maps',
@@ -261,7 +262,7 @@
     var headers = {
       'Content-Type': 'application/json',
       'Accept': 'text/event-stream',
-      'User-Agent': 'Evoxa/2.3 (Android)'
+      'User-Agent': 'Evoxa/2.4 (Android)'
     };
     if (cfg.key) headers['Authorization'] = 'Bearer ' + cfg.key;
     if (provider === 'openrouter') {

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="type_command"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_type"
+        android:shortcutLongLabel="@string/shortcut_type_long"
+        android:shortcutDisabledMessage="@string/shortcut_type_disabled">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="ai.evoxa.app"
+            android:targetClass="ai.evoxa.app.MainActivity">
+            <extra android:name="evoxa_focus_input" android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

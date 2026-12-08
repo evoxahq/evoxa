@@ -21,8 +21,11 @@
     <string name="banner_cloud_offline">Cloud mode is offline. On-device still works.</string>
     <string name="banner_no_model_no_connection">No connection and no on-device model. Actions still work.</string>
 
-    <!-- Action results -->
-    <string name="action_alarm_set">Alarm set for %1$s.</string>
+    <string name="shortcut_type">Type a command</string>
+    <string name="shortcut_type_long">Type a command to Evoxa</string>
+    <string name="shortcut_type_disabled">Shortcut unavailable</string>
+
+    <!-- Action results -->    <string name="action_alarm_set">Alarm set for %1$s.</string>
     <string name="action_timer_started">Timer started — %1$s.</string>
     <string name="action_note_saved">Note saved.</string>
     <string name="action_opening_app">Opening %1$s.</string>

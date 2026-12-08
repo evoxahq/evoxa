@@ -23,6 +23,7 @@ public class WhatsAppBootReceiver extends BroadcastReceiver {
                 || "android.intent.action.QUICKBOOT_POWERON".equals(action)
                 || "com.htc.intent.action.QUICKBOOT_POWERON".equals(action)) {
             WhatsAppKit.restoreAlarms(context);
+            CommandNotifier.ensureIfEnabled(context);
         }
     }
 }

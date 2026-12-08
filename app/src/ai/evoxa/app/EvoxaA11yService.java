@@ -3,6 +3,10 @@ package ai.evoxa.app;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.GestureDescription;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Build;
@@ -13,18 +17,22 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Optional screen helper. It does two narrow jobs:
+ * Optional screen helper with three narrow jobs:
  *  - YouTube: tap the visible "Skip ad" button.
- *  - WhatsApp: after Evoxa opens a chat with a prefilled message, tap Send.
+ *  - WhatsApp: after Evoxa opens a chat with a prefilled message, tap Send and
+ *    only report "sent" once the composer actually clears.
+ *  - App skills: a tiny, explicit step runner (tap by label/id, type, back) used
+ *    for deep actions such as Chrome's "New Incognito tab". Steps only run when
+ *    Evoxa itself asked for them.
  *
- * It only looks at those two apps, only acts on a request Evoxa just started,
- * and never reads or sends screen content anywhere.
+ * It never reads or uploads screen content.
  */
 public class EvoxaA11yService extends AccessibilityService {
 
@@ -33,12 +41,24 @@ public class EvoxaA11yService extends AccessibilityService {
     private static final String WHATSAPP_BUSINESS = "com.whatsapp.w4b";
 
     /** How long to keep hunting for the composer/Send button after a send. */
-    private static final long SEND_WINDOW_MS = 30000L;
+    private static final long SEND_WINDOW_MS = 45000L;
+
+    private static volatile EvoxaA11yService instance = null;
+
+    public static boolean isConnected() {
+        return instance != null;
+    }
 
     private long lastClickAt = 0L;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pendingRetry = null;
     private long attemptStartedAt = 0L;
+    private long clickedAt = 0L;
+    private String attemptId = "";
+    private boolean tickScheduled = false;
+    private BroadcastReceiver armedRx = null;
+
+    // ------------------------------------------------------------ lifecycle
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -68,13 +88,67 @@ public class EvoxaA11yService extends AccessibilityService {
         }
 
         if (isWhatsApp(pkg)) {
-            scheduleSendAttempt(200);
+            scheduleSendAttempt(120);
         }
     }
 
     private static boolean isWhatsApp(String pkg) {
         return WHATSAPP.equals(pkg) || WHATSAPP_BUSINESS.equals(pkg);
     }
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        instance = this;
+        try {
+            AccessibilityServiceInfo info = getServiceInfo();
+            if (info != null) {
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                        | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                        | AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED;
+                info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
+                info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+                info.notificationTimeout = 60;
+                setServiceInfo(info);
+            }
+        } catch (Exception ignored) { }
+
+        try {
+            armedRx = new BroadcastReceiver() {
+                @Override public void onReceive(Context context, Intent intent) {
+                    scheduleSendAttempt(180);
+                }
+            };
+            IntentFilter f = new IntentFilter(WhatsAppKit.ACTION_WA_ARMED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(armedRx, f, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(armedRx, f);
+            }
+        } catch (Exception ignored) { }
+
+        // A send may have been armed while the service was starting.
+        handler.postDelayed(new Runnable() {
+            @Override public void run() { scheduleSendAttempt(250); }
+        }, 350);
+    }
+
+    @Override
+    public void onInterrupt() { }
+
+    @Override
+    public void onDestroy() {
+        if (armedRx != null) {
+            try { unregisterReceiver(armedRx); } catch (Exception ignored) { }
+            armedRx = null;
+        }
+        instance = null;
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------ send watchdog
 
     private void scheduleSendAttempt(long delay) {
         if (pendingRetry != null) return;
@@ -86,40 +160,96 @@ public class EvoxaA11yService extends AccessibilityService {
                 attemptSend();
             }
         };
-        handler.postDelayed(pendingRetry, delay);
+        handler.postDelayed(pendingRetry, Math.max(0L, delay));
+        ensureTick();
+    }
+
+    /**
+     * Keeps checking on a timer while a send is armed. Relying on WhatsApp's own
+     * accessibility events alone is not enough: several builds open the chat
+     * without emitting one, which made the old send silently expire.
+     */
+    private void ensureTick() {
+        if (tickScheduled) return;
+        tickScheduled = true;
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                tickScheduled = false;
+                if (WhatsAppKit.pending(EvoxaA11yService.this) != null) {
+                    scheduleSendAttempt(0);
+                    ensureTick();
+                }
+            }
+        }, 1100);
     }
 
     private void attemptSend() {
         JSONObject pending = WhatsAppKit.pending(this);
         if (pending == null) {
             attemptStartedAt = 0L;
+            clickedAt = 0L;
+            attemptId = "";
             return;
         }
+
+        String id = pending.optString("id", "");
+        if (!id.equals(attemptId)) {
+            attemptId = id;
+            attemptStartedAt = 0L;
+            clickedAt = 0L;
+        }
+
         long now = System.currentTimeMillis();
         long armed = pending.optLong("armedAt", now);
-        long age = now - armed;
-        if (age < 400L) {
-            scheduleSendAttempt(250);
+        if (now - armed < 350L && clickedAt == 0L) {
+            scheduleSendAttempt(220);
             return;
         }
 
         String message = pending.optString("message", "");
+
+        // After tapping Send, WhatsApp clears the composer. Require that before
+        // claiming success: a tap that missed otherwise cancelled the delivery
+        // card and looked like a send.
+        if (clickedAt > 0L) {
+            if (now - clickedAt < 900L) {
+                scheduleSendAttempt(260);
+                return;
+            }
+            List<AccessibilityNodeInfo> roots = waRoots();
+            AccessibilityNodeInfo field = firstField(roots, message);
+            boolean stillThere = field != null && containsMessage(textOf(field), message);
+            if (!stillThere) {
+                succeed(pending, "composer cleared after Send");
+                return;
+            }
+            clickedAt = 0L;
+        }
+
         List<AccessibilityNodeInfo> roots = waRoots();
+        if (roots.isEmpty()) {
+            retryOrGiveUp(pending, "no WhatsApp window");
+            return;
+        }
+
         AccessibilityNodeInfo field = null;
         for (int i = 0; i < roots.size() && field == null; i++) {
             field = findMessageField(roots.get(i), message);
         }
         if (field == null) {
-            retryOrGiveUp(pending);
+            retryOrGiveUp(pending, "composer not found");
             return;
         }
 
-        // The chat intent already inserts the text on every supported WhatsApp
-        // build, so wait for it rather than re-typing it. Re-typing risks
-        // sending a duplicate if the user taps Send first.
         String have = textOf(field);
         if (!containsMessage(have, message)) {
-            retryOrGiveUp(pending);
+            if (norm(have).isEmpty() && setText(field, message)) {
+                diag("typed composer", roots, field, null, false);
+                scheduleSendAttempt(650);
+                return;
+            }
+            diag("composer text mismatch", roots, field, null, false);
+            retryOrGiveUp(pending, "message not in composer");
             return;
         }
 
@@ -127,29 +257,75 @@ public class EvoxaA11yService extends AccessibilityService {
         for (int i = 0; i < roots.size() && send == null; i++) {
             send = findSend(roots.get(i));
         }
-        if (send != null && clickNode(send)) {
-            WhatsAppKit.clearPending(this, pending.optString("id", ""));
-            WhatsAppKit.result(this, pending.optString("id", ""), "sent",
-                    pending.optString("name", ""));
-            attemptStartedAt = 0L;
+        if (send == null) {
+            diag("Send button not found", roots, field, null, false);
+            retryOrGiveUp(pending, "Send button not found");
             return;
         }
 
-        retryOrGiveUp(pending);
+        boolean clicked = clickNode(send);
+        diag(clicked ? "tapped Send" : "Send tap failed", roots, field, send, clicked);
+        if (clicked) {
+            clickedAt = now;
+            scheduleSendAttempt(1200);
+            return;
+        }
+        retryOrGiveUp(pending, "could not tap Send");
     }
 
-    private void retryOrGiveUp(JSONObject pending) {
+    private void succeed(JSONObject pending, String why) {
+        String id = pending.optString("id", "");
+        WhatsAppKit.clearPending(this, id);
+        diag("sent: " + why, null, null, null, true);
+        WhatsAppKit.result(this, id, "sent", pending.optString("name", ""));
+        attemptStartedAt = 0L;
+        clickedAt = 0L;
+        attemptId = "";
+    }
+
+    private void retryOrGiveUp(JSONObject pending, String reason) {
         long now = System.currentTimeMillis();
         long started = attemptStartedAt == 0L ? now : attemptStartedAt;
         if (now - started < SEND_WINDOW_MS) {
-            scheduleSendAttempt(300);
+            scheduleSendAttempt(360);
         } else {
-            WhatsAppKit.clearPending(this, pending.optString("id", ""));
-            WhatsAppKit.result(this, pending.optString("id", ""), "timeout",
-                    pending.optString("name", ""));
+            String id = pending.optString("id", "");
+            diag("timed out: " + reason, null, null, null, false);
+            WhatsAppKit.clearPending(this, id);
+            WhatsAppKit.result(this, id, "timeout", pending.optString("name", ""));
             attemptStartedAt = 0L;
+            clickedAt = 0L;
+            attemptId = "";
         }
     }
+
+    private AccessibilityNodeInfo firstField(List<AccessibilityNodeInfo> roots, String message) {
+        for (int i = 0; i < roots.size(); i++) {
+            AccessibilityNodeInfo f = findMessageField(roots.get(i), message);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    private boolean setText(AccessibilityNodeInfo node, String text) {
+        try {
+            Bundle b = new Bundle();
+            b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    text == null ? "" : text);
+            if (node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return true;
+        } catch (Exception ignored) { }
+        try {
+            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            Bundle b = new Bundle();
+            b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    text == null ? "" : text);
+            return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------- window helpers
 
     /** Roots of every visible WhatsApp window, active window first. */
     private List<AccessibilityNodeInfo> waRoots() {
@@ -162,7 +338,24 @@ public class EvoxaA11yService extends AccessibilityService {
             List<AccessibilityWindowInfo> windows = getWindows();
             for (int i = 0; i < windows.size() && out.size() < 4; i++) {
                 AccessibilityNodeInfo r = windows.get(i).getRoot();
-                if (r != null && isWhatsApp(pkgOf(r))) out.add(r);
+                if (r != null && isWhatsApp(pkgOf(r)) && !out.contains(r)) out.add(r);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** Roots of every visible window, active first. Used by UI steps. */
+    private List<AccessibilityNodeInfo> allRoots() {
+        List<AccessibilityNodeInfo> out = new ArrayList<>();
+        try {
+            AccessibilityNodeInfo active = getRootInActiveWindow();
+            if (active != null) out.add(active);
+        } catch (Exception ignored) { }
+        try {
+            List<AccessibilityWindowInfo> windows = getWindows();
+            for (int i = 0; i < windows.size() && out.size() < 6; i++) {
+                AccessibilityNodeInfo r = windows.get(i).getRoot();
+                if (r != null && !out.contains(r)) out.add(r);
             }
         } catch (Exception ignored) { }
         return out;
@@ -233,7 +426,9 @@ public class EvoxaA11yService extends AccessibilityService {
                 best = n;
             }
         }
-        return best;
+        // Anything below this is more likely a search box or a stray edit field
+        // than WhatsApp's composer. Acting on it sent nothing and wasted 45s.
+        return bestScore >= 25 ? best : null;
     }
 
     private void collectEditable(AccessibilityNodeInfo node, int depth,
@@ -308,7 +503,8 @@ public class EvoxaA11yService extends AccessibilityService {
             String label = (textOf(node) + " " + descOf(node)).trim().toLowerCase();
             boolean byId = id.endsWith(":id/send") || id.endsWith("/send")
                     || id.endsWith(":id/send_button") || id.endsWith("/send_button")
-                    || id.endsWith(":id/send_btn") || id.endsWith("/send_btn");
+                    || id.endsWith(":id/send_btn") || id.endsWith("/send_btn")
+                    || id.endsWith(":id/sendbutton") || id.endsWith("/sendbutton");
             boolean byLabel = label.equals("send") || label.equals("send message")
                     || label.startsWith("send message");
             if ((byId || byLabel) && isUsable(node)) return node;
@@ -381,6 +577,231 @@ public class EvoxaA11yService extends AccessibilityService {
         }
     }
 
+    private void diag(String note, List<AccessibilityNodeInfo> roots,
+                      AccessibilityNodeInfo field, AccessibilityNodeInfo send,
+                      boolean clicked) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("stage", "a11y");
+            o.put("note", note == null ? "" : note);
+            o.put("roots", roots == null ? -1 : roots.size());
+            if (field != null) {
+                o.put("fieldId", idOf(field));
+                String t = textOf(field);
+                o.put("fieldText", t.length() > 80 ? t.substring(0, 80) : t);
+            }
+            if (send != null) {
+                o.put("sendId", idOf(send));
+                o.put("sendDesc", descOf(send));
+            }
+            o.put("clicked", clicked);
+            WhatsAppKit.recordDiag(this, o);
+        } catch (Exception ignored) { }
+    }
+
+    // ------------------------------------------------- generic app skills
+
+    /** Runs an explicit list of steps supplied by {@link AppActions}. */
+    public static boolean runSteps(final String jsonSteps, final long delayMs) {
+        final EvoxaA11yService s = instance;
+        if (s == null) return false;
+        s.handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                try {
+                    JSONArray arr = new JSONArray(jsonSteps == null ? "[]" : jsonSteps);
+                    s.runStep(arr, 0);
+                } catch (Exception ignored) { }
+            }
+        }, Math.max(0L, delayMs));
+        return true;
+    }
+
+    private void runStep(final JSONArray steps, final int index) {
+        if (steps == null || index >= steps.length()) return;
+        JSONObject step;
+        try { step = steps.getJSONObject(index); } catch (Exception e) { return; }
+
+        long wait = step.optLong("wait", 0L);
+        if (wait > 0L) {
+            handler.postDelayed(new Runnable() {
+                @Override public void run() { runStep(steps, index + 1); }
+            }, Math.min(wait, 15000L));
+            return;
+        }
+
+        boolean ok = false;
+        try {
+            if (step.has("tap")) ok = clickByText(step.optString("tap"), false);
+            else if (step.has("tapDesc")) ok = clickByText(step.optString("tapDesc"), true);
+            else if (step.has("tapId")) ok = clickByIdContains(step.optString("tapId"));
+            else if (step.has("type")) ok = typeIntoFocused(step.optString("type"));
+            else if (step.optBoolean("back", false)) ok = performGlobalAction(GLOBAL_ACTION_BACK);
+        } catch (Exception ignored) { }
+
+        // Labels can appear a beat after the screen changes; give each step a
+        // couple of short retries before moving on. The retry re-runs this same
+        // index (not a copy) so the remaining steps still execute afterwards.
+        int tries = step.optInt("tries", 6);
+        if (!ok && !step.optBoolean("optional", false) && tries > 0) {
+            try { step.put("tries", tries - 1); } catch (Exception ignored) { }
+            final long retryMs = Math.min(step.optLong("retryMs", 420L), 5000L);
+            handler.postDelayed(new Runnable() {
+                @Override public void run() { runStep(steps, index); }
+            }, retryMs);
+            return;
+        }
+        handler.postDelayed(new Runnable() {
+            @Override public void run() { runStep(steps, index + 1); }
+        }, step.optLong("after", 350L));
+    }
+
+    private boolean clickByText(String text, boolean description) {
+        String want = norm(text).toLowerCase();
+        if (want.isEmpty()) return false;
+        List<AccessibilityNodeInfo> roots = allRoots();
+        for (int i = 0; i < roots.size(); i++) {
+            AccessibilityNodeInfo hit = findByLabel(roots.get(i), want, description, 0);
+            if (hit != null && clickNode(hit)) return true;
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo findByLabel(AccessibilityNodeInfo node, String want,
+                                              boolean description, int depth) {
+        if (node == null || depth > 30) return null;
+        try {
+            String label = description ? descOf(node) : textOf(node);
+            String both = (textOf(node) + " " + descOf(node)).toLowerCase();
+            String l = norm(label).toLowerCase();
+            if (!l.isEmpty() && (l.equals(want) || l.contains(want))) {
+                if (isUsable(node)) return node;
+            }
+            if (!description && l.isEmpty() && both.contains(want) && isUsable(node)) return node;
+            int count = node.getChildCount();
+            for (int i = 0; i < count; i++) {
+                AccessibilityNodeInfo hit = findByLabel(node.getChild(i), want, description, depth + 1);
+                if (hit != null) return hit;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private boolean clickByIdContains(String idPart) {
+        String want = norm(idPart).toLowerCase();
+        if (want.isEmpty()) return false;
+        List<AccessibilityNodeInfo> roots = allRoots();
+        for (int i = 0; i < roots.size(); i++) {
+            AccessibilityNodeInfo hit = findByIdContains(roots.get(i), want, 0);
+            if (hit != null && clickNode(hit)) return true;
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo findByIdContains(AccessibilityNodeInfo node, String want, int depth) {
+        if (node == null || depth > 30) return null;
+        try {
+            String id = idOf(node).toLowerCase();
+            if (!id.isEmpty() && id.contains(want) && isUsable(node)) return node;
+            int count = node.getChildCount();
+            for (int i = 0; i < count; i++) {
+                AccessibilityNodeInfo hit = findByIdContains(node.getChild(i), want, depth + 1);
+                if (hit != null) return hit;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private boolean typeIntoFocused(String text) {
+        try {
+            AccessibilityNodeInfo focused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (focused == null) {
+                List<AccessibilityNodeInfo> roots = allRoots();
+                for (int i = 0; i < roots.size() && focused == null; i++) {
+                    List<AccessibilityNodeInfo> all = new ArrayList<>();
+                    collectEditable(roots.get(i), 0, all);
+                    if (!all.isEmpty()) focused = all.get(0);
+                }
+            }
+            return focused != null && setText(focused, text);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Best-effort fallback for browsers that ignore the incognito intent extra:
+     * opens the overflow menu and taps "New Incognito tab" / "New private tab".
+     */
+    public static boolean openIncognitoTab() {
+        final EvoxaA11yService s = instance;
+        if (s == null) return false;
+        // Cold starts can take a few seconds before the overflow menu exists, so
+        // try the direct label, open the menu, then try the label twice more.
+        s.handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (s.looksIncognito() || s.tryIncognitoItem()) return;
+                boolean menu = s.clickByText("more options", true)
+                        || s.clickByText("more options", false)
+                        || s.clickByText("menu", true);
+                if (!menu) s.clickMenuCorner();
+                s.handler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (s.looksIncognito() || s.tryIncognitoItem()) return;
+                        s.handler.postDelayed(new Runnable() {
+                            @Override public void run() { s.tryIncognitoItem(); }
+                        }, 1400);
+                    }
+                }, 1000);
+            }
+        }, 1600);
+        return true;
+    }
+
+    private boolean tryIncognitoItem() {
+        return clickByText("new incognito tab", false)
+                || clickByText("new private tab", false)
+                || clickByText("incognito", false)
+                || clickByText("private", false);
+    }
+
+    /** Last-resort tap on the browser's top-right overflow control. */
+    private boolean clickMenuCorner() {
+        try {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            int x = dm.widthPixels - Math.round(26 * dm.density);
+            int y = Math.round(88 * dm.density);
+            return tap(x, y);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean looksIncognito() {        List<AccessibilityNodeInfo> roots = allRoots();
+        for (int i = 0; i < roots.size(); i++) {
+            if (containsLabel(roots.get(i), "incognito", 0)
+                    || containsLabel(roots.get(i), "private browsing", 0)
+                    || containsLabel(roots.get(i), "close incognito", 0)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean containsLabel(AccessibilityNodeInfo node, String want, int depth) {
+        if (node == null || depth > 25) return false;
+        try {
+            String both = (textOf(node) + " " + descOf(node)).toLowerCase();
+            if (both.contains(want)) return true;
+            int count = node.getChildCount();
+            for (int i = 0; i < count; i++) {
+                if (containsLabel(node.getChild(i), want, depth + 1)) return true;
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    // ------------------------------------------------------------ YouTube
+
     private boolean clickSkip(AccessibilityNodeInfo node) {
         if (node == null) return false;
 
@@ -410,35 +831,5 @@ public class EvoxaA11yService extends AccessibilityService {
             if (child != null && clickSkip(child)) return true;
         }
         return false;
-    }
-
-    @Override
-    public void onInterrupt() { }
-
-    @Override
-    protected void onServiceConnected() {
-        super.onServiceConnected();
-        try {
-            AccessibilityServiceInfo info = getServiceInfo();
-            if (info != null) {
-                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                        | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
-                info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
-                info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-                        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-                info.notificationTimeout = 80;
-                setServiceInfo(info);
-            }
-        } catch (Exception ignored) { }
-        // A send may have been armed while the service was starting.
-        handler.postDelayed(new Runnable() {
-            @Override public void run() { scheduleSendAttempt(300); }
-        }, 400);
-    }
-
-    @Override
-    public void onDestroy() {
-        handler.removeCallbacksAndMessages(null);
-        super.onDestroy();
     }
 }

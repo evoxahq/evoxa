@@ -45,6 +45,10 @@ public final class WhatsAppKit {
     public static final String ACTION_WA_SEND = "ai.evoxa.app.WA_SEND";
     public static final String ACTION_WA_RESULT = "ai.evoxa.app.WA_RESULT";
     public static final String ACTION_WA_CANCEL = "ai.evoxa.app.WA_CANCEL";
+    /** Fired the instant a send is armed so the accessibility service can start
+     *  hunting for WhatsApp's composer immediately instead of waiting for an
+     *  event that some WhatsApp builds never emit. */
+    public static final String ACTION_WA_ARMED = "ai.evoxa.app.WA_ARMED";
 
     /** A schedule that fired while the phone was off/rebooting is still worth
      *  delivering for this long; older ones become a "missed" notification. */
@@ -54,6 +58,7 @@ public final class WhatsAppKit {
     private static final String K_PENDING = "pending";
     private static final String K_IDS = "schedule_ids";
     private static final String K_COUNTRY = "country_code";
+    private static final String K_DIAG = "diag";
 
     private static final String WA = "com.whatsapp";
     private static final String WA_BUSINESS = "com.whatsapp.w4b";
@@ -256,6 +261,22 @@ public final class WhatsAppKit {
             pending.put("expiresAt", now + Math.max(15000L, ttlMs));
             prefs(ctx).edit().putString(K_PENDING, pending.toString()).apply();
         } catch (Exception ignored) { }
+        // Wake the accessibility service right away. Some WhatsApp versions open
+        // the chat without emitting a TYPE_WINDOW_STATE_CHANGED event, which used
+        // to leave a send armed until it expired.
+        try {
+            Intent armed = new Intent(ACTION_WA_ARMED);
+            armed.setPackage(ctx.getPackageName());
+            ctx.sendBroadcast(armed);
+        } catch (Exception ignored) { }
+        try {
+            JSONObject d = new JSONObject();
+            d.put("stage", "armed");
+            d.put("note", "waiting for WhatsApp composer");
+            d.put("id", id == null ? "" : id);
+            d.put("name", name == null ? "" : name);
+            recordDiag(ctx, d);
+        } catch (Exception ignored) { }
     }
 
     // -------------------------------------------------------------- schedule
@@ -415,15 +436,58 @@ public final class WhatsAppKit {
         boolean awake = isInteractive(ctx);
         if (a11y) armPending(ctx, id, digits, name, message, 10 * 60 * 1000L);
 
-        if (a11y && !locked && awake) {
+        boolean opened = false;
+        // "Display over other apps" is an allowed background-activity exemption.
+        if (!locked && awake && canDrawOverlays(ctx)) {
             try {
                 Intent chat = chatIntent(ctx, digits, message);
-                if (chat != null) ctx.startActivity(chat);
+                if (chat != null) {
+                    ctx.startActivity(chat);
+                    opened = true;
+                }
             } catch (Exception ignored) { }
         }
+        // Even without Accessibility we still want the chat opened and the text
+        // ready; with it, the service taps Send. The system starts this activity
+        // from a PendingIntent, which is allowed in the background.
+        if (!opened) launchScheduledActivity(ctx, o, locked || !awake ? 700L : 1100L, a11y);
 
+        // Keep a delivery card in every case. It is cancelled only when the
+        // accessibility service confirms the message was actually sent, so it
+        // doubles as the fallback path if a launch was blocked.
         notifyScheduled(ctx, o, locked || !awake, null);
-        result(ctx, id, (a11y && !locked && awake) ? "opened" : "notified", name);
+        result(ctx, id, opened ? "opened" : "notified", name);
+    }
+
+    /**
+     * Schedules the system to start {@link WhatsAppLaunchActivity} shortly from
+     * now using an activity PendingIntent as the alarm operation. The system is
+     * the sender, so this bypasses the background-activity-launch restriction
+     * that stops a receiver calling startActivity() directly.
+     */
+    private static void launchScheduledActivity(Context ctx, JSONObject o, long delayMs,
+                                                boolean autoSend) {
+        try {
+            Intent open = new Intent(ctx, WhatsAppLaunchActivity.class);
+            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            open.putExtra("id", o.optString("id", ""));
+            open.putExtra("number", o.optString("number", ""));
+            open.putExtra("name", o.optString("name", ""));
+            open.putExtra("message", o.optString("message", ""));
+            open.putExtra("autoSend", autoSend);
+            int req = (o.optString("id", "launch").hashCode() & 0x7fffffff) + 3;
+            PendingIntent pi = PendingIntent.getActivity(ctx, req, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            long at = System.currentTimeMillis() + Math.max(250L, delayMs);
+            try {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            } catch (SecurityException se) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            }
+        } catch (Exception ignored) { }
     }
 
     public static String listSchedules(Context ctx) {
@@ -533,11 +597,75 @@ public final class WhatsAppKit {
             o.put("notifications", notificationsEnabled(ctx));
             o.put("fullScreen", canUseFullScreenIntent(ctx));
             o.put("battery", isBatteryUnrestricted(ctx));
+            o.put("overlay", canDrawOverlays(ctx));
             o.put("countryCode", prefs(ctx).getString(K_COUNTRY, ""));
+            JSONObject p = pending(ctx);
+            o.put("pending", p == null ? JSONObject.NULL : p);
+            JSONObject last = lastDiag(ctx);
+            o.put("last", last == null ? JSONObject.NULL : last);
             return o.toString();
         } catch (Exception e) {
             return "{\"ok\":false}";
         }
+    }
+
+    // ------------------------------------------------------------ diagnostics
+
+    /** Records one auto-send observation so the user can see, in-app, exactly
+     *  how far the send got without needing a computer or logcat. */
+    public static void recordDiag(Context ctx, JSONObject entry) {
+        try {
+            if (entry == null) return;
+            entry.put("at", System.currentTimeMillis());
+            JSONArray arr;
+            try {
+                arr = new JSONArray(prefs(ctx).getString(K_DIAG, "[]"));
+            } catch (Exception e) {
+                arr = new JSONArray();
+            }
+            // Newest first, capped so prefs stay tiny.
+            JSONArray next = new JSONArray();
+            next.put(entry);
+            for (int i = 0; i < arr.length() && next.length() < 14; i++) next.put(arr.get(i));
+            prefs(ctx).edit().putString(K_DIAG, next.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    public static JSONObject lastDiag(Context ctx) {
+        try {
+            JSONArray arr = new JSONArray(prefs(ctx).getString(K_DIAG, "[]"));
+            return arr.length() == 0 ? null : arr.getJSONObject(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Full auto-send state for the in-app diagnostics card. */
+    public static String diagnostics(Context ctx) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("a11y", isAccessibilityEnabled(ctx));
+            o.put("service", EvoxaA11yService.isConnected());
+            o.put("overlay", canDrawOverlays(ctx));
+            o.put("notifications", notificationsEnabled(ctx));
+            o.put("fullScreen", canUseFullScreenIntent(ctx));
+            JSONObject p = pending(ctx);
+            o.put("pending", p == null ? JSONObject.NULL : p);
+            try {
+                JSONArray arr = new JSONArray(prefs(ctx).getString(K_DIAG, "[]"));
+                o.put("events", arr);
+            } catch (Exception e) {
+                o.put("events", new JSONArray());
+            }
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"ok\":false}";
+        }
+    }
+
+    public static void clearDiagnostics(Context ctx) {
+        try { prefs(ctx).edit().remove(K_DIAG).apply(); } catch (Exception ignored) { }
     }
 
     public static void setCountryCode(Context ctx, String code) {
@@ -589,6 +717,30 @@ public final class WhatsAppKit {
             } else {
                 openNotificationSettings(ctx);
             }
+        } catch (Exception e) {
+            openAppDetails(ctx);
+        }
+    }
+
+    /**
+     * "Display over other apps" is one of the few permissions Android grants an
+     * exemption for background activity starts. With it, a scheduled message can
+     * open WhatsApp immediately even when Evoxa is in the background.
+     */
+    public static boolean canDrawOverlays(Context ctx) {
+        try {
+            return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static void openOverlaySettings(Context ctx) {
+        try {
+            Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + ctx.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
         } catch (Exception e) {
             openAppDetails(ctx);
         }
@@ -701,6 +853,14 @@ public final class WhatsAppKit {
             // the only way back into the chat when Evoxa is dead. Only a
             // confirmed send makes the card obsolete.
             if ("sent".equals(status)) cancelNotification(ctx, id);
+            try {
+                JSONObject d = new JSONObject();
+                d.put("stage", "result");
+                d.put("id", id == null ? "" : id);
+                d.put("status", status == null ? "" : status);
+                d.put("name", name == null ? "" : name);
+                recordDiag(ctx, d);
+            } catch (Exception ignored) { }
             Intent i = new Intent(ACTION_WA_RESULT);
             i.setPackage(ctx.getPackageName());
             i.putExtra("id", id == null ? "" : id);
@@ -740,7 +900,8 @@ public final class WhatsAppKit {
             open.putExtra("number", number);
             open.putExtra("name", name);
             open.putExtra("message", message);
-            open.putExtra("autoSend", o.optBoolean("autoSend", true));
+            open.putExtra("autoSend", o.optBoolean("autoSend", true)
+                    && isAccessibilityEnabled(ctx));
             int req = id.isEmpty() ? 0 : (id.hashCode() & 0x7fffffff);
             PendingIntent pi = PendingIntent.getActivity(ctx, req, open,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

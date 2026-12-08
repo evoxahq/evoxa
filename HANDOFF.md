@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-07** · release **2.3** (versionCode 14)
+Last updated: **2026-12-08** · release **2.4** (versionCode 15)
 
 ---
 
@@ -15,11 +15,41 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-2.3.apk`
-- SHA-256: `6352986155babe7d43f1015106af979f959a207d3aa94ccac99e6d6ea7ddadec`
+- Release APK: `build/Evoxa-2.4.apk`
+- SHA-256: `bf8640a67c9e8a40cdfc3e3b618b31afc43c9f12b7597788bacf82c084c2c1f7`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (2.3)
+## Current release highlights (2.4)
+
+- **Immediate WhatsApp sends now really send.** “Send Hii to Maa on WhatsApp”
+  opens the chat and the accessibility service types into an empty composer,
+  taps Send, and only reports success after the composer clears. A watchdog
+  starts when the arm broadcast arrives (and when the service reconnects), so a
+  slow WhatsApp cold start no longer misses the send. Failed sends are reported
+  instead of silently claiming delivery.
+- **Scheduled sends actually open WhatsApp and send.** Delivery no longer
+  depends on Accessibility being enabled before the alarm arms. When the phone
+  is unlocked, awake and Evoxa has “display over other apps”, the chat is opened
+  directly; otherwise an `AlarmManager` `getActivity` `PendingIntent` starts
+  `WhatsAppLaunchActivity` (full-screen when locked), which opens the chat and
+  arms auto-send. The notification is kept until Accessibility confirms “sent”,
+  and an at-most-once guard prevents duplicate fires.
+- **Deep app actions** (`AppActions.java`): Chrome/Chromium/Brave/Firefox
+  incognito (intent extras for every known browser, then an accessibility
+  overflow-menu fallback), Google app search, alarms in the user's own Clock app
+  (time, weekday selection, label), timers, open-app and generic UI steps.
+  Intent-first; Accessibility is only used after Evoxa itself opened the target.
+- **Background typed commands** (`CommandNotifier.java`): a persistent,
+  low-importance notification with an inline `RemoteInput` reply field, a
+  **Talk** voice action, and a launcher shortcut, so a command can be typed while
+  the app is closed. Android requires the app to open to process the command;
+  tapping the notification does that and Evoxa runs the text immediately.
+- **WhatsApp diagnostics** in Settings: accessibility vs service state,
+  background-launch/overlay status, pending auto-send record, and the last
+  auto-send observations, for debugging device-only failures.
+- Everything from 2.3 is unchanged.
+
+## Release highlights (2.3)
 
 - **Scheduled WhatsApp sends now fire with Evoxa closed.** The old receiver
   called `startActivity()` from the background, which Android 10+ silently
@@ -238,7 +268,7 @@ on embedded starts, minimal intent is the default, and `continuousMisses`
 escalates to the system voice screen after 10 dry turns. If the user reports
 again, ask for a fresh **Copy voice log** — it now starts with `recognizers …`.
 
-## WhatsApp implementation (2.3)
+## WhatsApp implementation (2.4)
 
 **Turn flow**
 
@@ -266,6 +296,10 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
 - `installedPackage()` prefers `com.whatsapp`, then `com.whatsapp.w4b`.
 - `send()` (immediate, app in foreground) arms a pending auto-send record (2 min
   expiry) only when Accessibility is enabled, then starts `whatsapp://send`.
+  `armPending()` broadcasts `ACTION_WA_ARMED`; the accessibility service listens
+  for it and also retries on `onServiceConnected`, so a slow chat open still
+  gets auto-sent. The watchdog types into an empty composer, taps Send, and only
+  reports `sent` after the composer clears.
 - `schedule()` stores items in `SharedPreferences` and calls `armAlarm()`.
   `armAlarm()` uses `setAlarmClock()` (exact, Doze-proof, wakes the device),
   falling back to `setExactAndAllowWhileIdle()` and then `setAndAllowWhileIdle()`
@@ -278,14 +312,15 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
   “Missed scheduled message” notification.
 - `WhatsAppSendReceiver` handles `WA_SEND` and `WA_CANCEL`. `fireScheduled()`
   has an at-most-once guard, removes the record, then:
-  - if Accessibility is enabled, the phone is unlocked and the screen is on, it
-    tries a direct chat launch and posts a notification as a backup;
-  - otherwise it posts a high-priority notification whose content intent points
-    at `WhatsAppLaunchActivity`. When the keyguard is up or the screen is off,
-    the same PendingIntent is attached with `setFullScreenIntent()`, which is
-    launched by the system (the allowed background-activity path).
+  - arms auto-send whenever Accessibility is enabled and tries a direct chat
+    launch only when the phone is unlocked, awake and `SYSTEM_ALERT_WINDOW` is
+    granted;
+  - otherwise launches `WhatsAppLaunchActivity` through an `AlarmManager`
+    `getActivity` `PendingIntent` — the system starts it, so the background
+    activity-launch restriction does not apply. When the keyguard is up or the
+    screen is off the same intent is also used as a full-screen notification.
   Notifications carry **Open chat** and **Cancel** actions and a stable id;
-  `result()` cancels the card once a send is confirmed.
+  `result()` cancels the card only once a send is confirmed.
 - `WhatsAppLaunchActivity` (transparent, `showWhenLocked`, `turnScreenOn`) wakes
   the screen, re-arms the pending auto-send, and requests keyguard dismissal.
   After unlock it opens the prefilled WhatsApp chat and finishes; the
@@ -327,6 +362,19 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
 - The parser is rule-based. Very unusual phrasings may fall through to the AI
   tool path (`whatsapp_send`), which uses the same resolver and reports
   `not-found` / `ambiguous` / `whatsapp-missing`.
+- In 2.4 the send watchdog types into the composer only when it is empty, so an
+  unsent draft the user left in the chat is never concatenated or overwritten.
+- Chrome/Brave/Firefox honour the incognito intent extras on most builds. If a
+  browser ignores them, the accessibility overflow-menu fallback is best-effort:
+  OEM skins and Chromium forks rename the menu, and a cold start can take longer
+  than the retry window.
+- Alarm/timer intents open the user's own Clock app (`AlarmClock.ACTION_*`), so
+  labels and weekday support depend on that app. Some OEM clock apps ignore
+  weekday/label extras and set a one-shot alarm instead.
+- The background command bar is a notification, not an always-on overlay. Android
+  requires the app to become visible to process the command, so tapping the
+  notification (or its **Talk** action) opens Evoxa and runs the text. It cannot
+  silently execute while Evoxa is force-stopped.
 
 ## Repository map
 
@@ -334,7 +382,9 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
 |---|---|
 | `app/src/ai/evoxa/app/MainActivity.java` | WebView host, JS bridge, STT/TTS, intents, HTTP |
 | `app/src/ai/evoxa/app/EvoxaService.java` | Foreground wake/continuous service (mic type, Stop action) |
-| `app/src/ai/evoxa/app/EvoxaA11yService.java` | Optional YouTube ad-skip + WhatsApp Send accessibility service |
+| `app/src/ai/evoxa/app/EvoxaA11yService.java` | Optional YouTube ad-skip + WhatsApp Send watchdog + UI-step fallbacks |
+| `app/src/ai/evoxa/app/AppActions.java` | Intent-first incognito / Google search / alarm / timer / open-app / UI actions |
+| `app/src/ai/evoxa/app/CommandNotifier.java` | Persistent background typed-command notification (`RemoteInput`) |
 | `app/src/ai/evoxa/app/WhatsAppKit.java` | Contact lookup, send intents, scheduled sends, pending auto-send |
 | `app/src/ai/evoxa/app/WhatsAppSendReceiver.java` | Alarm receiver that fires scheduled WhatsApp sends |
 | `app/src/ai/evoxa/app/{ReminderReceiver,ModelStore,…}.java` | Reminders, on-device model metadata |
@@ -362,7 +412,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 14 --version-name 2.3`; bump both
+The script currently hardcodes `--version-code 15 --version-name 2.4`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `EXPORT-README.md`, `SHA256SUMS.txt`
 and this file. Rebuild the source/full-project export zips last.
@@ -379,9 +429,10 @@ node braintest.cjs    # provider routing + fallback
 node voicetest.cjs    # tap → reply → auto-listen → tap stop → barge-in → STOP
 node stoptest.cjs     # STOP aborts thinking (button + notification + voice barge)
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
+node appactiontest.cjs # incognito, Google search, clock alarm/timer, command bar
 ```
 
-All seven pass as of 2.3. They mock the native layer, so they cannot catch
+All eight pass as of 2.4. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer`, `AudioRecord`, contacts, alarm or accessibility
 failures. The WhatsApp test mocks `whatsappContacts` / `whatsappSend` /
 `whatsappSchedule`; real contact matching, alarm delivery and lock-screen
