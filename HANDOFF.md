@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-08** · release **2.6** (versionCode 17)
+Last updated: **2026-12-08** · release **2.7** (versionCode 18)
 
 ---
 
@@ -15,35 +15,54 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-2.6.apk`
-- SHA-256: `a95cb205441cd50df3dcc98bf294c6785ec436c149975ee6601c4ca5730b54a0`
+- Release APK: `build/Evoxa-2.7.apk` (2.6 MB)
+- SHA-256: `29d2fa6b55cf229359075f445e8016cc7f161666d82da6a975448a1d5ac43530`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (2.6)
+## Current release highlights (2.7)
 
-- **A 3D companion now hosts the interface.** `app/assets/js/evoxa3d.js` builds
-  a procedural, rigged holographic AI girl on Three.js r149 (bundled at
-  `vendor/three.min.js`). She idles, breathes, blinks, follows with her gaze,
-  turns to listen, thinks, lip-syncs the spoken answer, and gestures (nod, small
-  wave, point, shrug, listen). The stage is the hero of the app; the 2D orb
-  remains the fallback.
-- **No downloaded assets, no licence risk.** All geometry, materials, hair and
-  aura are generated at runtime; there is no GLB or texture download, so she
-  works offline and the APK only grows by the bundled library (about 160 KB
-  compressed). A high-fidelity GLB can replace her later without touching the
-  rest of the UI.
-- **Interface rebuilt around her:** taller stage (226–348 px), accent haze,
-  HUD telemetry over the avatar, glass console, compact state pill and voice
-  waveform, plus short-screen rules. Settings → Interface → **3D companion**
-  turns her off (classic orb) on the next launch; devices reporting under 2 GB
-  RAM or only two cores automatically keep the orb.
-- **Her body language follows the app:** a WhatsApp send nods, wake brightens
-  the accent, local actions gesture, and any stop/error/wake state closes her
-  mouth immediately. `speak()` is driven by native TTS start and the reply text.
-- **Lock-screen wake for scheduled WhatsApp:** a due alarm now wakes the screen
+- **A real 3D anime companion replaced the procedural figure.** The stage now
+  renders the CC0 VRoid sample model **Sendagaya Shino** from
+  `app/assets/models/evoxa-girl.vrm` with Three.js + `@pixiv/three-vrm`
+  (bundled together in `vendor/three-vrm.min.js`). She has long chestnut hair,
+  large brown eyes, a cream sailor-style top with a navy/white sailor collar,
+  a royal-blue ribbon, a navy pleated skirt and navy shoes. Her hair and skirt
+  run on 17 VRM spring-bone groups, so they settle naturally.
+- **Runs fully on the device.** The model, textures and runtime all ship inside
+  the APK; nothing is downloaded and no account or key is used. The APK grows
+  from 362 KB to 2.6 MB. Loading shows a short **Summoning companion** state;
+  any parse/WebGL/timeout failure disposes the module and builds the 2D orb.
+- **Voice-linked performance.** `speak(text)` drives VRM expressions
+  (`aa`, `oh`, `ee`) from a word/viseme timeline; `stopSpeak()` closes the mouth
+  instantly on done, barge-in or STOP. Random blink, `happy` mood, gaze that
+  drifts when idle and locks on while listening/speaking, plus idle breathing,
+  listening lean, hand-to-collar thinking, a wave, nod, point and shrug.
+- **Offline palette bake.** `tools/avatar/bake.py` rebuilt the 15 MB source VRM
+  into a 5.1 MB phone model: recoloured hair/eyes/top/skirt/ribbon/shoes,
+  downscaled and re-encoded 29 textures, repacked the GLB. The original model
+  is CC0; `app/assets/models/CREDITS.txt` records attribution.
+- **Fallback preserved.** The 2D orb remains the fallback and the Settings →
+  Interface → **3D companion** toggle still selects it. Low-RAM/two-core
+  devices keep the orb automatically.
+- **Lock-screen wake for scheduled WhatsApp** from 2.6 is unchanged: a due
+  alarm wakes the screen briefly so the unlock card is visible and diagnostics
+  record whether the phone was locked/awake/full-screen/a11y ready.
+
+## Release highlights (2.6)
+
+- **A procedural 3D companion introduced (replaced in 2.7).**
+  `app/assets/js/evoxa3d.js` built a rigged holographic figure on Three.js
+  r149. It has been removed; see 2.7 above for the VRM replacement.
+- **Interface rebuilt around the stage:** taller stage (226–348 px), accent
+  haze, HUD telemetry over the avatar, glass console, compact state pill and
+  voice waveform, plus short-screen rules. Settings → Interface → **3D
+  companion** turns it off (classic orb) on the next launch.
+- **Body language follows the app:** a WhatsApp send nods, wake brightens the
+  accent, local actions gesture, and any stop/error/wake state closes the
+  mouth immediately.
+- **Lock-screen wake for scheduled WhatsApp:** a due alarm wakes the screen
   briefly so the unlock card is visible instead of hidden on a dark screen, and
   records `stage:"due"` with locked/awake/fullScreen/a11y flags in diagnostics.
-  A secure lock still requires the user's unlock (Android security model).
 
 ## Release highlights (2.5)
 
@@ -423,53 +442,61 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
 | `app/assets/js/whatsapp.js` | WhatsApp intent parser, contact resolution, chooser, scheduling UI |
 | `app/assets/js/ai.js` | Provider registry, routing, fallbacks, offline brain, tool help |
 | `app/assets/js/bridge.js` | JS ↔ native bridge (+ browser speech fallback, WhatsApp wrappers) |
-| `app/assets/js/evoxa3d.js` | Procedural 3D companion: rig, animation, lip sync, gestures, aura |
-| `app/assets/js/vendor/three.min.js` | Bundled Three.js r149 UMD (offline, no network asset) |
+| `app/assets/js/evoxa-vrm.js` | VRM companion: humanoid rig, expressions, lip sync, gaze, gestures, collar |
+| `app/assets/js/vendor/three-vrm.min.js` | Bundled Three.js + GLTFLoader + three-vrm 3.6.1 (MIT) |
+| `app/assets/models/evoxa-girl.vrm` | CC0 anime companion model, recoloured (5.1 MB) |
+| `app/assets/models/CREDITS.txt` | Model attribution and licence |
+| `tools/avatar/bake.py` | Offline VRM recolour / texture shrink / GLB repack |
 | `app/assets/js/orb.js` | 2D orb visualizer and the visualizer API reference/fallback |
 | `app/assets/index.html`, `css/app.css` | HUD UI, avatar stage, settings |
 | `tools/build.sh` | aapt2 → javac → D8 → zipalign → apksigner |
 | `tools/fetch-tools.sh` | Restores `android.jar` + `r8.jar` (pinned URLs) |
-| `tools/uitest/*.cjs` | jsdom regression tests and the avatar preview tool |
+| `tools/uitest/*.cjs` | jsdom regression tests + shipped-asset avatar check |
 | `tools/sync.sh` | Commit + pull --rebase + push to GitHub |
 | `docs/NATIVE_API.md` | Native bridge reference |
 
-## 3D companion (`evoxa3d.js`)
+## 3D companion (`evoxa-vrm.js`)
 
-The UI prefers the 3D companion and falls back to the 2D orb. `app.js` keeps a
-single `viz` variable, so every visual call (`setState`, `setLevel`, `speak`,
-`stopSpeak`, `gesture`, `setAccent`) works with either implementation.
+The stage renders a real anime girl: the CC0 VRoid sample model “Sendagaya
+Shino”, recoloured offline into Evoxa's palette. Three.js and `three-vrm` are
+bundled together in `vendor/three-vrm.min.js`, so the whole pipeline is local.
+The 2D orb remains the fallback.
 
-- **Boot:** `start()` tries `new window.EvoxaAvatar($('avatar3d'))` unless the
-  user turned off **3D companion** or the device reports < 2 GB RAM / ≤ 2 cores.
-  If `init()` fails (no WebGL, lost context) the orb is created instead.
-  `body.has-avatar` hides `#orb` and shows the canvas + haze.
-- **Rig:** a `THREE.Group` hierarchy (hips → torso → neck → head, shoulders →
-  elbows → hands, jaw, eyes, lids, brows, mouth, ponytail). The head is a
-  lathe with the front z > 0.088 flattened into a face plane; eye meshes sit at
-  z 0.0925, the muzzle carries the lower face and the mouth cavity/lips sit at
-  z 0.0865. Hair is a flattened crown, a back shell, nine tapered bang locks,
-  two side locks per side and a six-segment ponytail.
-- **Animation:** `frame(now)` runs at ~30 fps when idle and full rate when
-  active. It damps pose targets (head/neck/gaze/eyeOpen/brow/smile/arms), blinks
-  on a random timer, breathes the torso, sways the ponytail, idles/listens/
-  thinks/speaks/wakes/errors/offline poses, and gestures (nod, wave, point,
-  shrug, listen). Reduced-motion (`prefers-reduced-motion`) damps the sway.
-- **Lip sync:** `speak(text)` builds a deterministic word/viseme timeline from
-  the reply text (vowels open wider, punctuation adds pauses). `stopSpeak()`
-  closes the mouth; `app.js` also calls it on every non-speaking state, including
-  barge-in and STOP.
-- **Aura:** accent-colored halo arcs, ticks, particles and a scan ring; palettes
-  follow `setAccent` (cyan, violet, emerald, amber, rose). The renderer is
-  capped at DPR 1.75, has no shadows or postprocessing, and uses ~177 scene
-  objects so low-end phones can keep up. `dispose()` frees geometries/materials.
-- **Tuning the look:** `tools/uitest/preview.cjs` renders the real rig to
-  `build/preview-<state>[-face].png` with CPU raycasts (no GPU needed), e.g.
-  `node preview.cjs idle`, `node preview.cjs speaking face`. `avatarcheck.cjs`
-  is the regression test: all states/gestures/accents, finite values, head
-  framing, lip-sync open/close, and front-facing eye/mouth/nose probes.
-- **Swapping in a GLB later:** keep the public API and replace the procedural
-  body in `init()`/`build*` with a `GLTFLoader` model, driving the same pose
-  targets. Three.js is already bundled; no other UI change is needed.
+- **Model:** `app/assets/models/evoxa-girl.vrm` (5.1 MB, VRM 0.x, ~45k tris,
+  54 humanoid bones, 29 textures, 17 spring-bone hair groups). `CREDITS.txt`
+  records the CC0 licence. `tools/avatar/bake.py` rebuilt it from the 15 MB
+  source: chestnut hair, brown eyes, cream sailor-style top, navy pleated
+  skirt, royal-blue ribbon, navy shoes; textures were downscaled/re-encoded and
+  the GLB repacked. The collar is a small generated mesh with a canvas texture,
+  anchored to the chest bone.
+- **Boot:** `start()` creates `new window.EvoxaAvatar($('avatar3d'))` unless
+  **3D companion** is off or the device reports < 2 GB RAM / ≤ 2 cores. The
+  module loads the VRM asynchronously, shows the **Summoning companion** loader,
+  then adds `body.has-avatar` on `onReady`. On init/load/WebGL/timeout failure
+  it calls `onFallback`, disposes itself and builds the orb, so the stage never
+  dies. `body.avatar-loading` hides the idle orb while loading.
+- **Rig/animation:** normalized humanoid bones (hips, spine, chest, upperChest,
+  neck, head, shoulders, arms, hands, legs). `_update()` resets the rest pose,
+  applies a relaxed stance, the state pose, idle breathing/sway and gestures,
+  then `vrm.update(dt)` runs expressions and spring bones. Rendered at ~30 fps
+  with DPR capped at 1.75 and no shadows/postprocessing.
+- **Face:** `speak(text)` builds a deterministic word/viseme timeline and
+  drives the VRM expressions `aa`, `oh` and `ee`; `stopSpeak()` closes the mouth
+  and is called on every non-speaking state (done, barge-in, STOP). A random
+  timer drives `blink`; `happy` follows the state. Gaze uses `vrm.lookAt` with
+  a target that drifts when idle and locks on during conversation. The base
+  model faces −Z, so the scene is rotated 180° to face the camera.
+- **States/gestures:** idle, listening/wake, thinking/responding, speaking and
+  offline poses, plus nod, wave, listen, think, point and shrug. Accent changes
+  recolour the rim/glow lights (`cyan`, `violet`, `emerald`, `amber`, `rose`).
+- **Testing:** `avatarcheck.cjs` is a shipped-asset integrity test: parses the
+  GLB/VRM, checks the redistributable licence, humanoid bones, expressions,
+  thumbnail size, the vendor symbols, the `EvoxaAvatar` API and the app wiring.
+  The browser preview used during development lives in the gitignored
+  `build/vrm/` folder; screenshots need the WebGL canvas copied into a 2D canvas
+  first. Keep the preset names (`aa`/`oh`/`ee`, `blink`, `happy`) and the public
+  API when swapping the model; update `CREDITS.txt` and the bake script if the
+  new model needs a different palette.
 
 ## Build
 
@@ -484,7 +511,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 17 --version-name 2.6`; bump both
+The script currently hardcodes `--version-code 18 --version-name 2.7`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `EXPORT-README.md`, `SHA256SUMS.txt`
 and this file. Rebuild the source/full-project export zips last.
@@ -502,10 +529,10 @@ node voicetest.cjs    # tap → reply → auto-listen → tap stop → barge-in 
 node stoptest.cjs     # STOP aborts thinking (button + notification + voice barge)
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 node appactiontest.cjs # incognito, Google search, clock alarm/timer, command bar
-node avatarcheck.cjs  # avatar rig, states, gestures, lip sync, face probes
+node avatarcheck.cjs  # avatar VRM, bones, expressions, assets, app wiring
 ```
 
-All nine pass as of 2.6. They mock the native layer, so they cannot catch
+All nine pass as of 2.7. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer`, `AudioRecord`, contacts, alarm or accessibility
 failures. The WhatsApp test mocks `whatsappContacts` / `whatsappSend` /
 `whatsappSchedule`; real contact matching, alarm delivery and lock-screen

@@ -1,0 +1,18 @@
+Evoxa companion — model credits
+================================
+
+evoxa-girl.vrm is a recoloured build of the VRoid sample model
+"Sendagaya Shino" (sendagaya-shino.vrm) by the VRoid Project.
+
+  Source:  VRoid Project sample models (VRoid Hub / vroid.com)
+  Licence: CC0 1.0 Universal (public domain dedication), per the
+           official VRoid sample-model FAQ. The embedded VRM metadata
+           records it as "Other" and links the VRoid Hub licence that
+           allows everyone, modification and redistribution.
+  Changes: chestnut hair, brown eyes, cream sailor-style top, navy
+           pleated skirt, royal-blue ribbon and navy shoes. Textures
+           were re-encoded and the mesh/GLB was repacked for size.
+
+The model is rendered locally with three.js and @pixiv/three-vrm
+(MIT licence), both bundled in app/assets/js/vendor/three-vrm.min.js.
+No model data, texture or render leaves the device.

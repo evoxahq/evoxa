@@ -25,7 +25,7 @@
     <div class="boot-tag">ADAPTIVE PERSONAL INTELLIGENCE</div>
     <div class="boot-log" id="bootLog"></div>
     <div class="boot-track"><i id="bootBar"></i></div>
-    <div class="boot-foot">FREE STACK · ON-DEVICE CORE · v2.6</div>
+    <div class="boot-foot">FREE STACK · ON-DEVICE CORE · v2.7</div>
   </div>
 </div>
 
@@ -35,7 +35,7 @@
     <div class="brand">
       <span class="brand-mark"><i></i></span>
       <span class="brand-name">EVOXA</span>
-      <span class="brand-ver">2.6</span>
+      <span class="brand-ver">2.7</span>
     </div>
     <div class="top-right">
       <span class="stat" id="netStat"><i></i><b id="netText">LINK</b></span>
@@ -55,6 +55,7 @@
       <div class="avatar-haze" aria-hidden="true"></div>
       <canvas id="orb"></canvas>
       <canvas id="avatar3d" aria-hidden="true"></canvas>
+      <div class="avatar-loader" id="avatarLoader" aria-hidden="true"><i></i><span>Summoning companion</span></div>
       <div class="stage-telemetry">
         <div class="tel-col">
           <div class="tel-row"><span>CORE</span><b id="telCore">STANDBY</b></div>
@@ -326,7 +327,7 @@
       <div class="section-head"><h3>About</h3></div>
       <div class="about">
         <div class="about-mark">E</div>
-        <div><b>Evoxa 2.6</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, WhatsApp actions, deep app control and a built-in free brain — no key required. No subscription. No tracking.</p></div>
+        <div><b>Evoxa 2.7</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, WhatsApp actions, deep app control and a built-in free brain — no key required. No subscription. No tracking.</p></div>
       </div>
       <button class="btn ghost" id="btnOnboard">Re-run setup</button>
     </div>
@@ -368,8 +369,8 @@
 
 <script src="js/bridge.js"></script>
 <script src="js/markdown.js"></script>
-<script src="js/vendor/three.min.js"></script>
-<script src="js/evoxa3d.js"></script>
+<script src="js/vendor/three-vrm.min.js"></script>
+<script src="js/evoxa-vrm.js"></script>
 <script src="js/orb.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/whatsapp.js"></script>

@@ -284,7 +284,13 @@ public class MainActivity extends Activity {
                     if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
                     try {
                         InputStream is = getAssets().open(path.substring(1));
-                        return new WebResourceResponse(mimeOf(path), "utf-8", is);
+                        String mime = mimeOf(path);
+                        // Text assets are UTF-8; binary assets (VRM, fonts,
+                        // images) must not be decoded or they arrive corrupt.
+                        boolean text = mime.startsWith("text/") ||
+                                mime.endsWith("javascript") || mime.endsWith("json") ||
+                                mime.endsWith("xml");
+                        return new WebResourceResponse(mime, text ? "utf-8" : null, is);
                     } catch (Exception e) {
                         return new WebResourceResponse("text/plain", "utf-8",
                                 new ByteArrayInputStream("Not found".getBytes(StandardCharsets.UTF_8)));
@@ -383,6 +389,7 @@ public class MainActivity extends Activity {
         if (p.endsWith(".svg")) return "image/svg+xml";
         if (p.endsWith(".png")) return "image/png";
         if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+        if (p.endsWith(".vrm") || p.endsWith(".glb")) return "model/gltf-binary";
         if (p.endsWith(".woff2")) return "font/woff2";
         if (p.endsWith(".woff")) return "font/woff";
         return "text/plain";

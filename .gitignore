@@ -31,5 +31,6 @@
 Thumbs.db
 *.log
 
-# Local WebGL preview page (developer aid)
+# Local WebGL preview pages (developer aid)
 /build/avatar/
+/build/vrm/

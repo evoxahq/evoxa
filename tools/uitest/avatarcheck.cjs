@@ -1,177 +1,147 @@
-/* Headless smoke test for the 3D avatar rig.
+/* Integrity test for the 3D companion.
  *
- * There is no WebGL in Node, so the renderer is stubbed. Everything else —
- * geometry, materials, the animation rig, lip sync — is real Three.js r149,
- * which catches construction/runtime errors that a browserless CI cannot see.
+ * There is no WebGL in Node, so the renderer cannot be exercised here. What
+ * this test does check is everything that actually ships:
+ *   - the VRM itself parses as a GLB and is a VRM 0.x model
+ *   - the humanoid bones the rig animates all exist
+ *   - the expressions used for lip-sync / blinking / mood exist
+ *   - the model is CC0 and small enough to load on a phone
+ *   - evoxa-vrm.js parses, mirrors the EvoxaOrb API and is wired into the app
+ *   - the vendored three.js + three-vrm bundle exposes what the module needs
  */
+const fs = require('fs');
 const path = require('path');
-const THREE = require(path.resolve(__dirname, '../../app/assets/js/vendor/three.min.js'));
+const vm = require('vm');
+const crypto = require('crypto');
 
-let calls = 0;
-function ctx2d() {
-  return {
-    createRadialGradient() { return { addColorStop() { } }; },
-    createLinearGradient() { return { addColorStop() { } }; },
-    fillRect() { }, beginPath() { }, arc() { }, fill() { },
-    set fillStyle(v) { }, get fillStyle() { return ''; }
-  };
-}
-
-global.window = {
-  THREE,
-  devicePixelRatio: 2,
-  matchMedia() { return { matches: false }; },
-  addEventListener() { }, removeEventListener() { },
-  ResizeObserver: null
-};
-global.document = {
-  hidden: false,
-  createElement(tag) {
-    if (tag !== 'canvas') return {};
-    return { width: 0, height: 0, getContext: ctx2d };
-  },
-  addEventListener() { }, removeEventListener() { }
-};
-global.requestAnimationFrame = () => { calls++; return calls; };
-global.cancelAnimationFrame = () => { };
-
-THREE.WebGLRenderer = function () {
-  this.outputEncoding = 0;
-  this.toneMapping = 0;
-  this.toneMappingExposure = 1;
-  this.setClearColor = () => { };
-  this.setPixelRatio = () => { };
-  this.setSize = () => { };
-  this.render = () => { renders++; };
-  this.dispose = () => { };
-  this.info = { render: { calls: 0 }, memory: {} };
-};
-let renders = 0;
-
-require(path.resolve(__dirname, '../../app/assets/js/evoxa3d.js'));
-
-const canvas = {
-  parentElement: { clientWidth: 390, clientHeight: 320 },
-  width: 0, height: 0
-};
-
-const a = new window.EvoxaAvatar(canvas);
-const ok = a.init();
-if (!ok) throw new Error('avatar init returned false');
-
-const states = ['idle', 'listening', 'thinking', 'speaking', 'wake', 'error', 'offline'];
-let t = 1000;
-for (const st of states) {
-  a.setState(st);
-  a.setLevel(st === 'listening' ? 0.8 : 0.2);
-  for (let i = 0; i < 40; i++) { t += 33; a.frame(t); }
-}
-
-a.speak('Hello, I am Evoxa. Your message to Maa has been sent.');
-for (let i = 0; i < 240; i++) { t += 33; a.frame(t); }
-
-for (const accent of ['cyan', 'violet', 'emerald', 'amber', 'rose']) a.setAccent(accent);
-for (const g of ['nod', 'wave', 'point', 'shrug', 'listen']) {
-  a.gesture(g);
-  for (let i = 0; i < 20; i++) { t += 33; a.frame(t); }
-}
-a.stopSpeak();
-
-// lip sync must actually open the mouth, then close it when speech stops
-// (speak() stamps its timeline with performance.now, so drive frames on the
-// same clock instead of the synthetic rig clock used above)
-let lt = performance.now();
-a.speak('Hello there, I am Evoxa.');
-let maxCavity = 0;
-for (let i = 0; i < 120; i++) {
-  lt += 33; a.frame(lt);
-  maxCavity = Math.max(maxCavity, a.cavity.scale.y);
-}
-a.stopSpeak();
-for (let i = 0; i < 40; i++) { lt += 33; a.frame(lt); }
-const closedCavity = a.cavity.scale.y;
-
-// --- assertions -----------------------------------------------------------
+const root = path.resolve(__dirname, '../..');
 const problems = [];
-if (maxCavity < 0.18) problems.push('lip sync did not open the mouth (' + maxCavity.toFixed(3) + ')');
-if (closedCavity > 0.12) problems.push('mouth stayed open after stopSpeak (' + closedCavity.toFixed(3) + ')');
-function finiteVec(v, label) {
-  if (!isFinite(v.x) || !isFinite(v.y) || !isFinite(v.z)) problems.push(label + ' not finite');
-}
+const info = {};
 
-const box = new THREE.Box3();
-a.scene.updateMatrixWorld(true);
-box.setFromObject(a.head);
-finiteVec(box.min, 'head box min');
-finiteVec(box.max, 'head box max');
+function read(p) { return fs.readFileSync(path.resolve(root, p)); }
+function exists(p) { return fs.existsSync(path.resolve(root, p)); }
 
-for (const k of ['L', 'R']) {
-  const e = a.eyes[k];
-  finiteVec(e.face.position, 'eye ' + k);
-  if (e.lid.scale.y <= 0) problems.push('lid ' + k + ' collapsed');
-  const irisPos = new THREE.Vector3();
-  e.look.children[0].getWorldPosition(irisPos);
-  finiteVec(irisPos, 'iris ' + k);
-}
-
-if (!a.rig || !a.hips || a.hips.children.length < 3) problems.push('rig hierarchy incomplete');
-if (box.max.y > 1.75 || box.min.y < 1.0) problems.push('head out of frame: ' + box.min.y + '..' + box.max.y);
-if (a.camera.position.z < 1.2 || a.camera.position.z > 2.4) problems.push('odd camera distance ' + a.camera.position.z);
-
-// project the top and bottom of the head into clip space
-const cam = a.camera;
-const top = new THREE.Vector3(0, a.head.getWorldPosition(new THREE.Vector3()).y + 0.19, 0.05).project(cam);
-const chin = new THREE.Vector3(0, a.head.getWorldPosition(new THREE.Vector3()).y - 0.11, 0.05).project(cam);
-if (Math.abs(top.y) > 1.05 || Math.abs(chin.y) > 1.05) problems.push('head clipped by camera');
-
-// --- front-facing probes: is each feature actually in front of the skull?
-a.setState('idle');
-a.scene.updateMatrixWorld(true);
-const headPos = a.head.getWorldPosition(new THREE.Vector3());
-const probes = [
-  ['eye L', a.eyes.L.face],
-  ['eye R', a.eyes.R.face],
-  ['mouth', a.cavity],
-  ['nose', a.nose || a.head.children.find(o => o.name === 'nose')],
-  ['cheek', null, 0.062, -0.045]
-];
-const ray = new THREE.Raycaster();
-ray.camera = a.camera;
-const hits = {};
-for (const [label, obj, mx, my] of probes) {
-  let origin;
-  if (obj) {
-    origin = obj.getWorldPosition(new THREE.Vector3());
-    origin.z = 1.2;
-  } else {
-    origin = new THREE.Vector3(headPos.x + mx, headPos.y + my, 1.2);
+// ----------------------------------------------------------------- VRM file
+const modelPath = 'app/assets/models/evoxa-girl.vrm';
+let vrmJson = null;
+if (!exists(modelPath)) {
+  problems.push(modelPath + ' is missing');
+} else {
+  const buf = read(modelPath);
+  info.modelBytes = buf.length;
+  info.modelSha256 = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+  try {
+    const magic = buf.toString('ascii', 0, 4);
+    if (magic !== 'glTF') problems.push('model is not a GLB (magic ' + magic + ')');
+    const version = buf.readUInt32LE(4);
+    if (version !== 2) problems.push('unexpected glTF container version ' + version);
+    const jsonLen = buf.readUInt32LE(12);
+    vrmJson = JSON.parse(buf.toString('utf8', 20, 20 + jsonLen));
+  } catch (e) {
+    problems.push('could not parse GLB/VRM: ' + e.message);
   }
-  ray.set(origin, new THREE.Vector3(0, 0, -1));
-  const hit = ray.intersectObject(a.head, true).filter(h => !h.object.isSprite)[0];
-  if (!hit) problems.push('probe ' + label + ' hit nothing');
-  hits[label] = hit ? { name: hit.object.name || hit.object.type, z: +(hit.point.z - headPos.z).toFixed(4) } : null;
 }
-const wantEye = /sclera|iris|glint|pupil|lid|lash/i;
-const eyeHits = ['eye L', 'eye R'].map(k => hits[k] && hits[k].name);
-for (let i = 0; i < 2; i++) {
-  if (!eyeHits[i] || !wantEye.test(eyeHits[i])) problems.push('eye probe hit ' + eyeHits[i]);
+
+let vrm = null;
+if (vrmJson) {
+  vrm = vrmJson.extensions && vrmJson.extensions.VRM;
+  if (!vrm) {
+    problems.push('no VRM extension (not a VRM avatar)');
+  } else {
+    info.vrmVersion = vrm.specVersion || '0.x';
+    info.meta = vrm.meta && {
+      title: vrm.meta.title,
+      license: vrm.meta.licenseName,
+      allowed: vrm.meta.allowedUserName,
+      modification: vrm.meta.violentUssageName || vrm.meta.violentUsageName
+    };
+    const lic = String((vrm.meta && vrm.meta.licenseName) || '').toLowerCase();
+    // The VRoid sample ships the licence as "Other" but links a VRoid Hub
+    // licence that allows everyone, redistribution and modification. The
+    // VRoid FAQ confirms Sendagaya Shino is CC0.
+    const licUrl = String((vrm.meta && vrm.meta.otherLicenseUrl) || '');
+    const permissive = lic === 'other' &&
+      String(vrm.meta.allowedUserName).toLowerCase() === 'everyone' &&
+      /redistribution=allow/.test(licUrl) && /modification=allow/.test(licUrl);
+    if (lic !== 'cc0' && !permissive) {
+      problems.push('model licence is not redistributable (licence "' + lic + '")');
+    }
+
+    const bones = new Set((vrm.humanoid.humanBones || []).map(b => b.bone));
+    info.bones = bones.size;
+    const required = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head',
+      'leftShoulder', 'rightShoulder', 'leftUpperArm', 'rightUpperArm',
+      'leftLowerArm', 'rightLowerArm', 'leftHand', 'rightHand',
+      'leftUpperLeg', 'rightUpperLeg'];
+    for (const b of required) if (!bones.has(b)) problems.push('humanoid bone missing: ' + b);
+
+    const exprs = new Set((vrm.blendShapeMaster && vrm.blendShapeMaster.blendShapeGroups || [])
+      .map(g => (g.presetName || '').toLowerCase()));
+    info.expressions = [...exprs];
+    // three-vrm maps VRM0 A/I/U/E/O/joy to aa/ih/ou/ee/oh/happy
+    for (const e of ['a', 'i', 'u', 'e', 'o', 'blink', 'joy']) {
+      if (!exprs.has(e)) problems.push('expression missing: ' + e);
+    }
+
+    const images = vrmJson.images || [];
+    info.images = images.length;
+    const thumb = images.find(im => (im.name || '').toLowerCase().includes('thumb'));
+    if (thumb) {
+      const bv = vrmJson.bufferViews[thumb.bufferView];
+      info.thumbnailBytes = bv.byteLength;
+      if (bv.byteLength > 200 * 1024) problems.push('thumbnail not shrunk (' + bv.byteLength + ' bytes)');
+    }
+    if (bufLength() > 9 * 1024 * 1024) problems.push('model is too large for a phone build');
+  }
 }
-if (!hits.mouth || !/cavity|lips?|tongue/i.test(hits.mouth.name)) problems.push('mouth hidden behind ' + (hits.mouth && hits.mouth.name));
-if (!hits.nose || hits.nose.name !== 'nose') problems.push('nose hidden behind ' + (hits.nose && hits.nose.name));
+function bufLength() { try { return read(modelPath).length; } catch (e) { return 0; } }
 
-console.log(JSON.stringify({
-  ok,
-  renders,
-  headWorldY: +a.head.getWorldPosition(new THREE.Vector3()).y.toFixed(3),
-  headBox: {
-    min: [+box.min.x.toFixed(3), +box.min.y.toFixed(3), +box.min.z.toFixed(3)],
-    max: [+box.max.x.toFixed(3), +box.max.y.toFixed(3), +box.max.z.toFixed(3)]
-  },
-  cameraZ: +a.camera.position.z.toFixed(3),
-  headClipY: [+top.y.toFixed(2), +chin.y.toFixed(2)],
-  hits,
-  sceneObjects: (() => { let n = 0; a.scene.traverse(() => n++); return n; })(),
-  problems
-}, null, 2));
+// ------------------------------------------------------------ browser module
+const modulePath = 'app/assets/js/evoxa-vrm.js';
+let src = '';
+if (!exists(modulePath)) problems.push(modulePath + ' is missing');
+else {
+  src = read(modulePath).toString('utf8');
+  try {
+    new vm.Script(src, { filename: modulePath });
+  } catch (e) {
+    problems.push('evoxa-vrm.js does not parse: ' + e.message);
+  }
+  for (const api of ['setState', 'setLevel', 'setAccent', 'speak', 'stopSpeak', 'gesture', 'dispose']) {
+    if (!new RegExp('EvoxaAvatar\\.prototype\\.' + api + '\\s*=').test(src)) {
+      problems.push('EvoxaAvatar API missing: ' + api);
+    }
+  }
+  if (!/onFallback/.test(src) || !/onReady/.test(src)) problems.push('ready/fallback hooks missing');
+  if (!/VRMLoaderPlugin/.test(src)) problems.push('module does not register the VRM loader plugin');
+  if (!/MODEL = 'models\/evoxa-girl\.vrm'/.test(src)) problems.push('model URL is not relative to the asset root');
+  if (!/vrm\.update\(dt\)/.test(src)) problems.push('VRM spring bones/expressions never updated');
+  if (!/getNormalizedBoneNode/.test(src)) problems.push('module does not drive humanoid bones');
+}
 
+// --------------------------------------------------------------- vendor lib
+const vendorPath = 'app/assets/js/vendor/three-vrm.min.js';
+if (!exists(vendorPath)) problems.push(vendorPath + ' is missing');
+else {
+  const bundle = read(vendorPath).toString('utf8');
+  info.vendorBytes = bundle.length;
+  if (bundle.length < 500 * 1024) problems.push('vendor bundle looks too small');
+  for (const sym of ['THREE_VRM', 'GLTFLoader', 'VRMLoaderPlugin']) {
+    if (!bundle.includes(sym)) problems.push('vendor bundle missing ' + sym);
+  }
+}
+
+// ------------------------------------------------------------------ app wiring
+const html = read('app/assets/index.html').toString('utf8');
+if (!/js\/vendor\/three-vrm\.min\.js/.test(html)) problems.push('index.html does not load three-vrm');
+if (!/js\/evoxa-vrm\.js/.test(html)) problems.push('index.html does not load evoxa-vrm.js');
+if (/js\/evoxa3d\.js/.test(html)) problems.push('index.html still loads the rejected procedural avatar');
+if (!/id="avatar3d"/.test(html)) problems.push('avatar canvas missing');
+
+const app = read('app/assets/js/app.js').toString('utf8');
+if (!/new window\.EvoxaAvatar/.test(app)) problems.push('app.js never creates the VRM avatar');
+if (!/onFallback/.test(app)) problems.push('app.js has no orb fallback for a failed avatar');
+if (!/EvoxaOrb/.test(app)) problems.push('app.js no longer falls back to the 2D orb');
+
+console.log(JSON.stringify({ model: info, problems }, null, 2));
 if (problems.length) process.exit(1);

@@ -2874,21 +2874,39 @@
     loadStore();
     var lowPower = (navigator.deviceMemory && navigator.deviceMemory < 2) ||
       (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
+    function attachOrb() {
+      avatar3d = null;
+      document.body.classList.remove('has-avatar', 'avatar-loading');
+      orb = new window.EvoxaOrb($('orb'));
+      orb.init();
+      viz = orb;
+    }
     if (S.settings.avatar3d !== false && !lowPower && window.EvoxaAvatar && $('avatar3d')) {
       try {
-        avatar3d = new window.EvoxaAvatar($('avatar3d'));
-        if (!avatar3d.init()) avatar3d = null;
+        var va = new window.EvoxaAvatar($('avatar3d'));
+        va.onReady = function () {
+          if (viz !== va) return;
+          document.body.classList.remove('avatar-loading');
+          document.body.classList.add('has-avatar');
+        };
+        va.onFallback = function () {
+          if (viz !== va) return;
+          attachOrb();
+          viz.setState('idle');
+        };
+        if (va.init()) {
+          avatar3d = va;
+          viz = va;
+          document.body.classList.add('avatar-loading', 'has-avatar');
+        }
       } catch (e) {
         avatar3d = null;
       }
     }
     if (avatar3d) {
-      document.body.classList.add('has-avatar');
       viz = avatar3d;
     } else {
-      orb = new window.EvoxaOrb($('orb'));
-      orb.init();
-      viz = orb;
+      attachOrb();
     }
     setAccent(S.settings.accent || 'cyan');
     bind();

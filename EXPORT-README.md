@@ -1,7 +1,7 @@
 # Evoxa — complete project export
 
 Exported: 2026-12-08
-Current release: **Evoxa 2.6** (versionCode 17), signed APK `build/Evoxa-2.6.apk`
+Current release: **Evoxa 2.7** (versionCode 18), signed APK `build/Evoxa-2.7.apk`
 
 This archive is a full snapshot of the Evoxa project: Android source, WebView
 UI/assets, build toolchain, tests, docs, signing key, and every release APK.
@@ -16,8 +16,8 @@ evoxa/
 │   ├── assets/              WebView UI: index.html, js/, css/, fonts/
 │   └── src/ai/evoxa/app/    MainActivity.java, EvoxaService.java, ...
 ├── build/                   Built + signed APKs and install page
-│   ├── Evoxa.apk            Current build (2.6)
-│   ├── Evoxa-1.0..2.6.apk   Release history
+│   ├── Evoxa.apk            Current build (2.7)
+│   ├── Evoxa-1.0..2.7.apk   Release history
 │   ├── Evoxa-debug.apk      Debug build with diagnostics enabled
 │   └── install.html         Local download page
 ├── docs/NATIVE_API.md       Native bridge / JS API reference
@@ -34,11 +34,11 @@ evoxa/
 
 ## Release APK
 
-- File: `build/Evoxa-2.6.apk` (362 KB)
+- File: `build/Evoxa-2.7.apk` (2.6 MB)
 - Package: `ai.evoxa.app`
-- Version: 2.6 (code 17)
+- Version: 2.7 (code 18)
 - Min SDK: 26 (Android 8.0+), target SDK: 34
-- SHA-256: `a95cb205441cd50df3dcc98bf294c6785ec436c149975ee6601c4ca5730b54a0`
+- SHA-256: `29d2fa6b55cf229359075f445e8016cc7f161666d82da6a975448a1d5ac43530`
 - Signing certificate SHA-256:
   `F3:BF:69:D0:12:6C:A4:91:61:95:9C:A1:8A:18:2F:56:B7:C3:48:1E:B0:BF:73:DF:36:93:30:11:7F:15:6A:97`
 
@@ -71,13 +71,12 @@ node voicetest.cjs   # tap → reply → auto-listen → barge-in → STOP butto
 node stoptest.cjs    # STOP aborts thinking (button, notification, voice barge)
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 node appactiontest.cjs # incognito, Google search, clock alarm/timer, command bar
-node avatarcheck.cjs  # 3D companion rig, states, gestures, lip sync, face probes
+node avatarcheck.cjs  # 3D companion VRM, bones, expressions, assets, app wiring
 ```
 
-`node_modules` is included, so the tests run offline. `node preview.cjs idle`
-(and `node preview.cjs speaking face`) renders the real avatar to
-`build/preview-*.png` with CPU raycasts — a developer aid for checking her look
-without a GPU or browser.
+`node_modules` is included, so the tests run offline. The companion is a
+WebGL/VRM pipeline, so `avatarcheck.cjs` validates the shipped model, rig and
+bundle rather than rasterising it in Node.
 
 ## Signing key
 
@@ -103,6 +102,7 @@ if you plan to distribute the app publicly; generate your own and re-sign.
   (`ACTION_RECOGNIZE_SPEECH`) or the **Phone voice input** switch.
 - Assets are packaged inside the APK; the WebView loads them from the local
   `https://` asset server and caching is disabled after updates.
-- The 3D companion is generated at runtime with the bundled Three.js r149
-  (`app/assets/js/vendor/three.min.js`); there is no GLB or texture download.
-  The 2D orb remains the fallback and the **3D companion** toggle in Settings.
+- The 3D companion is the CC0 “Sendagaya Shino” VRM recoloured for Evoxa
+  (`app/assets/models/evoxa-girl.vrm`) and rendered with the bundled
+  Three.js + three-vrm runtime (`vendor/three-vrm.min.js`). The 2D orb remains
+  the fallback and the **3D companion** toggle in Settings.

@@ -2,11 +2,11 @@
 
 **A JARVIS-class personal AI for Android — free models, on-device voice, real device control.**
 
-Evoxa is a native Android app with a custom HUD-style interface. A procedural 3D companion hosts the screen — she idles, listens, thinks, lip-syncs every spoken answer, and gestures as actions run. Evoxa listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
+Evoxa is a native Android app with a custom HUD-style interface. A real 3D anime companion — a CC0 VRM rendered on-device with three.js — hosts the screen. She idles, breathes, blinks, looks around, listens, thinks, lip-syncs every spoken answer, and gestures as actions run. Evoxa listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (362 KB, signed, Android 8.0+, version 2.6 / code 17)
-- **Release copy:** [`build/Evoxa-2.6.apk`](build/Evoxa-2.6.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (2.6 MB, signed, Android 8.0+, version 2.7 / code 18)
+- **Release copy:** [`build/Evoxa-2.7.apk`](build/Evoxa-2.7.apk)
 
 ---
 
@@ -62,7 +62,7 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 ## What it can do
 
 ### Talk and listen
-- **A 3D companion on the stage.** A procedural, rigged holographic AI girl idles, breathes, blinks, follows you with her gaze, listens, thinks, lip-syncs every spoken answer and gestures as actions run. Turn her off in **Settings → Interface → 3D companion** for the classic orb; low-RAM devices keep the orb automatically.
+- **A real 3D companion on the stage.** A CC0 anime schoolgirl (long chestnut hair, brown eyes, cream sailor top, navy pleated skirt and blue ribbon) is rendered on-device from a VRM with three.js. She breathes, blinks, looks around, leans in to listen, thinks, lip-syncs every spoken answer and gestures as actions run. Her hair and skirt move with spring bones. Turn her off in **Settings → Interface → 3D companion** for the classic orb; low-RAM devices keep the orb automatically.
 - Streaming chat with a live "reactor" orb that responds to your voice level (the orb is also the visual fallback).
 - Native Android **text-to-speech** (choose any installed voice, rate, pitch).
 - Native **speech recognition** with live partial results and automatic retry after transient errors.
@@ -150,8 +150,10 @@ app/
     css/app.css             Full visual system, responsive phone layout
     js/bridge.js            Native <-> web bridge + browser fallback
     js/markdown.js          Tiny safe Markdown renderer
-    js/evoxa3d.js           Procedural 3D companion: rig, animation, lip sync
-    js/vendor/three.min.js  Bundled Three.js r149 runtime (no network asset)
+    js/evoxa-vrm.js         VRM companion: bones, expressions, lip sync, gestures
+    js/vendor/three-vrm.min.js  Bundled Three.js + three-vrm runtime
+    models/evoxa-girl.vrm   CC0 anime companion model (recoloured)
+    models/CREDITS.txt      Model attribution and licence
     js/orb.js               Canvas voice reactor and visualizer fallback
     js/ai.js                Provider routing, SSE streaming, tool protocol,
                             web search, offline brain
@@ -199,11 +201,10 @@ node stoptest.cjs   # STOP aborts thinking (button, notification, voice barge)
 node braintest.cjs  # keyless built-in provider + Groq reasoning request
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 node appactiontest.cjs # incognito, Google search, alarm/timer, command bar
-node avatarcheck.cjs  # avatar rig, states, gestures, lip sync, face probes
-node preview.cjs idle # optional: raycast a PNG to build/preview-idle.png
+node avatarcheck.cjs  # avatar VRM, bones, expressions, assets, app wiring
 ```
 
-All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end. `preview.cjs` is a developer aid, not a pass/fail test: it renders the real avatar with CPU raycasts so the look can be inspected without a browser or phone.
+All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end. The companion is a WebGL/VRM pipeline, so `avatarcheck.cjs` validates the shipped model, rig, expressions and bundle instead of rasterising it in Node; the browser preview used during development is kept out of the repository.
 
 ---
 
@@ -256,6 +257,17 @@ No SMS-reading, location, or background location access is requested. SMS opens 
 - Chat history, memory, notes, and tasks are stored in the WebView's local storage.
 - There is no analytics, telemetry, account system, or Evoxa backend.
 - Clearing Evoxa's app data removes everything.
+
+---
+
+## Credits
+
+- Companion model: **Sendagaya Shino** by the VRoid Project, CC0. Recoloured for
+  Evoxa (chestnut hair, brown eyes, cream sailor-style top, navy pleated skirt,
+  royal-blue ribbon). See `app/assets/models/CREDITS.txt`.
+- Renderer: [three.js](https://threejs.org) and
+  [@pixiv/three-vrm](https://github.com/pixiv/three-vrm), both MIT, bundled in
+  `app/assets/js/vendor/three-vrm.min.js`.
 
 ---
 

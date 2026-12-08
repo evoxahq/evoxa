@@ -263,6 +263,25 @@ a { color: var(--accent-soft); text-decoration: none; }
 }
 body.has-avatar #avatar3d { display: block; }
 body.has-avatar #orb { display: none; }
+body.avatar-loading #orb { display: none; }
+.avatar-loader {
+  position: absolute; inset: 0; z-index: 2;
+  display: none; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px;
+  pointer-events: none;
+  color: rgba(var(--accent-rgb), 0.82);
+  font: 500 8px/1 'Orbitron', system-ui, sans-serif;
+  letter-spacing: 0.24em; text-transform: uppercase;
+}
+body.avatar-loading .avatar-loader { display: flex; }
+.avatar-loader i {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 1.5px solid rgba(var(--accent-rgb), 0.22);
+  border-top-color: var(--accent);
+  box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.28);
+  animation: avspin 0.95s linear infinite;
+}
+@keyframes avspin { to { transform: rotate(360deg); } }
 .avatar-haze {
   position: absolute; inset: -18% -24% -22%;
   pointer-events: none; opacity: 0;

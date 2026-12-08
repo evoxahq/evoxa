@@ -14,7 +14,7 @@ if [ "${1:-}" = "--debug" ]; then
   OUT="Evoxa-debug.apk"
 fi
 
-rm -rf "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$BUILD/res.zip" "$BUILD/base.apk"
+rm -rf "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$BUILD/res.zip" "$BUILD/base.apk" "$BUILD/assets"
 mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$BUILD/assets"
 cp -r app/assets/. "$BUILD/assets/"
 
@@ -41,8 +41,8 @@ aapt2 link -o "$BUILD/base.apk" \
   --java "$BUILD/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 17 \
-  --version-name 2.6 \
+  --version-code 18 \
+  --version-name 2.7 \
   --auto-add-overlay
 
 echo "[3/6] compiling java"
