@@ -1,8 +1,11 @@
 const http=require('http'),fs=require('fs'),path=require('path');
 const {JSDOM,VirtualConsole}=require('jsdom');
 const ROOT=path.resolve(__dirname,'../../app/assets');
-const MIME={'.html':'text/html','.css':'text/css','.js':'application/javascript','.woff2':'font/woff2'};
-const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.split('?')[0]);if(p==='/')p='/index.html';const f=path.join(ROOT,p);if(!f.startsWith(ROOT)||!fs.existsSync(f)){res.writeHead(404);res.end();return;}res.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'text/plain'});fs.createReadStream(f).pipe(res);});
+// Mirrors the APK: app/src/main/assets is merged over app/assets at build time.
+const SRC=path.resolve(__dirname,'../../app/src/main/assets');
+const ROOTS=[ROOT,SRC];
+const MIME={'.html':'text/html','.css':'text/css','.js':'application/javascript','.woff2':'font/woff2','.vrm':'application/octet-stream','.glb':'model/gltf-binary'};
+const server=http.createServer((req,res)=>{let p=decodeURIComponent(req.url.split('?')[0]);if(p==='/')p='/index.html';let f=null;for(const r of ROOTS){const c=path.join(r,p);if(c.startsWith(r)&&fs.existsSync(c)){f=c;break;}}if(!f){res.writeHead(404);res.end();return;}res.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'text/plain'});fs.createReadStream(f).pipe(res);});
 const errors=[];
 server.listen(0,'127.0.0.1',async()=>{
  const vc=new VirtualConsole();

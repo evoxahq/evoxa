@@ -93,7 +93,10 @@ public class MainActivity extends Activity {
     private static final String HOST = "evoxa.local";
     private static final int REQ_PERMS = 42;
 
-    private WebView web;
+    private VrmAvatarView web;
+    private AvatarController avatar;
+    private TtsLipSync voice;
+    private Runnable synthFallback;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private float ttsRate = 0.98f;
@@ -189,6 +192,7 @@ public class MainActivity extends Activity {
                 lastUtteranceId = "";
                 stopBargeMonitor();
                 if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+                if (voice != null) voice.stop();
                 emit("tts", "{\"state\":\"stopped\"}");
                 emit("stt", "{\"state\":\"idle\",\"stop\":true}");
                 logStt("stopped from notification");
@@ -230,24 +234,10 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.parseColor("#04060C"));
         getWindow().setNavigationBarColor(Color.parseColor("#04060C"));
 
-        web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#04060C"));
+        web = new VrmAvatarView(this);
         setContentView(web);
-
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        s.setUserAgentString(s.getUserAgentString() + " Evoxa/1.0");
-        s.setSupportZoom(false);
-        s.setBuiltInZoomControls(false);
-        s.setTextZoom(100);
-
+        avatar = new AvatarController(web);
+        web.addJavascriptInterface(avatar, "EvoxaAvatarNative");
         web.addJavascriptInterface(new Bridge(), "EvoxaNative");
 
         modelStore = new ModelStore(this);
@@ -558,6 +548,10 @@ public class MainActivity extends Activity {
         llmWork.shutdownNow();
         stopSpeechRecognition();
         stopWakeService();
+        if (voice != null) {
+            voice.shutdown();
+            voice = null;
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();
@@ -596,6 +590,27 @@ public class MainActivity extends Activity {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true;
+                voice = new TtsLipSync(MainActivity.this, tts, avatar, new TtsLipSync.Listener() {
+                    @Override public void onStart() {
+                        if (synthFallback != null) { main.removeCallbacks(synthFallback); synthFallback = null; }
+                        speaking = true;
+                        if (avatar != null) avatar.setState("speaking");
+                        startBargeMonitor();
+                        emit("tts", "{\"state\":\"start\"}");
+                    }
+                    @Override public void onDone() {
+                        stopBargeMonitor();
+                        speaking = false;
+                        if (avatar != null) avatar.stopSpeak();
+                        emit("tts", "{\"state\":\"done\"}");
+                    }
+                    @Override public void onError(String message) {
+                        stopBargeMonitor();
+                        speaking = false;
+                        if (avatar != null) avatar.stopSpeak();
+                        emit("tts", "{\"state\":\"error\"}");
+                    }
+                });
                 try {
                     int r = tts.setLanguage(Locale.UK);
                     if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -606,23 +621,36 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) {
+                        if (TtsLipSync.isSynthId(id)) return;
                         if (!id.equals(lastUtteranceId)) return;
                         startBargeMonitor();
                         emit("tts", "{\"state\":\"start\"}");
                     }
                     @Override public void onDone(String id) {
+                        if (TtsLipSync.isSynthId(id)) {
+                            if (voice != null) voice.onSynthDone(id);
+                            return;
+                        }
                         if (!id.equals(lastUtteranceId)) return;
                         stopBargeMonitor();
                         speaking = false;
                         emit("tts", "{\"state\":\"done\"}");
                     }
                     @Override public void onError(String id) {
+                        if (TtsLipSync.isSynthId(id)) {
+                            if (voice != null) voice.onSynthError(id);
+                            return;
+                        }
                         if (!id.equals(lastUtteranceId)) return;
                         stopBargeMonitor();
                         speaking = false;
                         emit("tts", "{\"state\":\"error\"}");
                     }
                     @Override public void onStop(String id, boolean interrupted) {
+                        if (TtsLipSync.isSynthId(id)) {
+                            if (voice != null) voice.onSynthError(id);
+                            return;
+                        }
                         if (!id.equals(lastUtteranceId)) return;
                         stopBargeMonitor();
                         speaking = false;
@@ -748,6 +776,7 @@ public class MainActivity extends Activity {
             speaking = false;
             lastUtteranceId = "";
             if (wasSpeaking && tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+            if (voice != null) voice.stop();
             continuousListen = true;
             if (wasSpeaking) emit("tts", "{\"state\":\"stopped\",\"barge\":true}");
             emit("stt", "{\"state\":\"bargein\",\"wake\":false}");
@@ -768,8 +797,16 @@ public class MainActivity extends Activity {
                 return;
             }
             tts.stop();
-            String clean = cleanForSpeech(text);
+            if (voice != null) voice.stop();
+            EmotionTagParser.Parsed parsed = EmotionTagParser.parse(text);
+            String clean = cleanForSpeech(parsed.text);
             if (clean.length() > 3800) clean = clean.substring(0, 3800) + ". Message truncated.";
+            if (avatar != null) {
+                if (!parsed.emotion.isEmpty()) {
+                    avatar.setEmotion(parsed.emotion);
+                }
+                avatar.setState("speaking");
+            }
             if (!ttsVoice.isEmpty()) {
                 try {
                     for (Voice v : tts.getVoices()) {
@@ -778,10 +815,27 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
             }
             Bundle params = new Bundle();
-            String utteranceId = "evoxa-" + seq + "-" + SystemClock.elapsedRealtime();
+            final String utteranceId = "evoxa-" + seq + "-" + SystemClock.elapsedRealtime();
             lastUtteranceId = utteranceId;
-            tts.speak(clean, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
-            emit("tts", "{\"state\":\"queued\",\"chars\":" + clean.length() + "}");
+            boolean synth = voice != null && voice.speak(clean, params, utteranceId);
+            if (synth) {
+                emit("tts", "{\"state\":\"preparing\",\"chars\":" + clean.length() + "}");
+                final String fallbackText = clean;
+                final Bundle fallbackParams = params;
+                synthFallback = new Runnable() {
+                    @Override public void run() {
+                        if (seq != speakSeq || !speaking) return;
+                        if (voice != null && voice.isPlaying()) return;
+                        if (voice != null) voice.stop();
+                        tts.speak(fallbackText, TextToSpeech.QUEUE_FLUSH, fallbackParams, utteranceId);
+                        emit("tts", "{\"state\":\"queued\",\"chars\":" + fallbackText.length() + "}");
+                    }
+                };
+                main.postDelayed(synthFallback, 6500);
+            } else {
+                tts.speak(clean, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
+                emit("tts", "{\"state\":\"queued\",\"chars\":" + clean.length() + "}");
+            }
         });
     }
 
@@ -1180,6 +1234,7 @@ public class MainActivity extends Activity {
                 speaking = false;
                 lastUtteranceId = "";
                 if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+                if (voice != null) voice.stop();
                 emit("tts", "{\"state\":\"stopped\"}");
             }
             if (systemStt) {
@@ -1887,6 +1942,7 @@ public class MainActivity extends Activity {
             lastUtteranceId = "";
             runMain(() -> {
                 if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+                if (voice != null) voice.stop();
             });
             emit("tts", "{\"state\":\"stopped\"}");
         }

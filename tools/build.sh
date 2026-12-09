@@ -17,6 +17,8 @@ fi
 rm -rf "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$BUILD/res.zip" "$BUILD/base.apk" "$BUILD/assets"
 mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$BUILD/assets"
 cp -r app/assets/. "$BUILD/assets/"
+# Canonical viewer + model live under app/src/main/assets (as requested).
+cp -r app/src/main/assets/. "$BUILD/assets/"
 
 MANIFEST="$ROOT/app/AndroidManifest.xml"
 if [ "$MODE" = "debug" ]; then
@@ -41,8 +43,9 @@ aapt2 link -o "$BUILD/base.apk" \
   --java "$BUILD/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 18 \
-  --version-name 2.7 \
+  --version-code 19 \
+  --version-name 2.8 \
+  -0 .vrm -0 .glb \
   --auto-add-overlay
 
 echo "[3/6] compiling java"

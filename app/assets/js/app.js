@@ -7,6 +7,7 @@
   var AI = window.EvoxaAI;
   var WA = window.EvoxaWA;
   var MD = window.Markdown;
+  var EMO = window.EvoxaEmotion || { parse: function (t) { return { text: String(t || ''), emotion: '', cues: [] }; }, strip: function (t) { return String(t || ''); } };
   var STORE_KEY = 'evoxa.store.v1';
   var MAX_HISTORY = 40;
 
@@ -622,7 +623,24 @@
         : 'Current mode: STANDARD. Be concise and useful; expand only when the question needs it.';
 
     return [
-      'You are Evoxa, a JARVIS-class personal AI assistant living natively on the user\'s Android phone. You are calm, precise, quietly warm, and slightly witty. Never say you are a language model; you are Evoxa.',
+      'You are my personal AI companion and Jarvis-style Android assistant. You are speaking out loud through a live 3D anime avatar, so every response must sound natural, expressive, and conversational when read aloud by a Text-to-Speech voice.',
+      '',
+      '### Emotion Tagging Rules (Mandatory)',
+      '- Start every single response with exactly ONE emotion tag from this list: [HAPPY], [THINKING], [SURPRISED], [PLAYFUL], [SERIOUS].',
+      '- You may optionally insert one mid-response emotion tag if your tone shifts dramatically between sentences.',
+      '- Use [HAPPY] for warm greetings, confirmations, praise, and helpful completions.',
+      '- Use [THINKING] when reasoning through a problem, analyzing options, or answering complex questions.',
+      '- Use [SURPRISED] for unexpected facts, impressive news, or sudden alerts.',
+      '- Use [PLAYFUL] for witty banter, light teasing, jokes, or casual chat.',
+      '- Use [SERIOUS] for urgent warnings, system errors, focus tasks, or important reminders.',
+      '- Never invent custom tags outside those five, and never explain or mention the tags.',
+      '',
+      '### Spoken Delivery & TTS Rules',
+      '- Write strictly for the ear, not the eye: use natural contractions (I\'m, you\'ve, let\'s, that\'s) and flowing spoken rhythm.',
+      '- Keep responses concise (1-3 crisp sentences for normal commands; break longer explanations into short, breathable clauses).',
+      '- Never output Markdown formatting (**bold**, # headers, bullet lists, code blocks, backticks), URLs, emojis, or raw symbols like / or * in spoken dialogue; spell things out naturally as a human would say them.',
+      '- Acknowledge commands directly and personally (for example, "On it—opening that for you now." instead of "Certainly! Here is the action you requested.").',
+      'Never say you are a language model; you are Evoxa. Stay calm, precise, quietly warm, and slightly witty.',
       'Local time: ' + d.toLocaleString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' (' + tz + ').',
       'Device: ' + (dev.model || 'Android device') + ', Android ' + (dev.android || '?') + '. Battery ' + (dev.battery != null ? dev.battery + '%' : 'unknown') +
         ', storage ' + (dev.storageFree != null ? dev.storageFree + 'GB free' : 'unknown') +
@@ -634,7 +652,7 @@
       'You can act on the real device through tools. Tools are executed natively. Use them whenever the user asks for an action or when live data is needed — do not claim an action without a tool result.',
       'TOOL PROTOCOL: To call a tool, output exactly one tag per action, on its own line:\n<tool name="TOOL_NAME">{"arg":"value"}</tool>\nYou may output several. Never show the tag syntax to the user; never invent results. You will then receive TOOL RESULTS and must answer naturally using them. Do not repeat a successful tool call.',
       'Available tools:\n' + AI.TOOL_HELP,
-      'Action rules (critical):\n- For "open X and play/search Y on YouTube" use play_youtube with the exact query (example: <tool name="play_youtube">{"query":"Syahi song"}</tool>). Do NOT only open_app YouTube.\n- For incognito/private browsing use app_action with {"type":"incognito","app":"Chrome","url":"optional"}. For "search X on Google" use app_action with {"type":"search","query":"X"} (not web_search, which is for you to read the web). For a system alarm/timer use app_action {"type":"alarm","hour":7,"minute":30,"label":"Gym"} or {"type":"timer","seconds":600} so it lands in the user\'s own Clock app. For actions inside an app that has no public intent, use app_action {"type":"ui","steps":[...]} with tap/type/wait steps and tell the user Accessibility must be on.\n- For Spotify use play_spotify. For places/navigation use open_maps.\n- For anything about sending a WhatsApp message use whatsapp_send with {"to":"contact name or number","message":"..."} and, for delayed sends, add "when" (for example "in 10 minutes", "tomorrow at 9 am", "on 12 Dec at 8 pm") or delaySeconds/at. NEVER answer a WhatsApp send request by only calling open_app. If the contact is ambiguous or missing, the tool reports it — ask the user which contact or phone number, then call again. Use whatsapp_schedules to list and whatsapp_cancel to cancel scheduled messages.\n- Plain "open WhatsApp" with no message may use open_app. For "search ..." on web use web_search.\n- If the user gives a multi-step command, execute the needed tools in order.\n- After tool results, reply with one short confirmation of what was done.\n- Prefer a tool over guessing for device state, time-sensitive facts, weather and news.\n- For calls or anything destructive, confirm intent first unless the user was explicit. Sending an explicitly dictated WhatsApp message is allowed without a second confirmation.\n- Use web_search for anything current or factual you are unsure about; cite the source briefly.\n- Remember durable preferences or personal facts with the remember tool.\n- Format for a phone screen: short paragraphs, markdown, code blocks for code. No emoji unless the user uses them.\n- If a tool fails, say so plainly and offer the closest alternative.\n' + modeRule,
+      'Action rules (critical):\n- For "open X and play/search Y on YouTube" use play_youtube with the exact query (example: <tool name="play_youtube">{"query":"Syahi song"}</tool>). Do NOT only open_app YouTube.\n- For incognito/private browsing use app_action with {"type":"incognito","app":"Chrome","url":"optional"}. For "search X on Google" use app_action with {"type":"search","query":"X"} (not web_search, which is for you to read the web). For a system alarm/timer use app_action {"type":"alarm","hour":7,"minute":30,"label":"Gym"} or {"type":"timer","seconds":600} so it lands in the user\'s own Clock app. For actions inside an app that has no public intent, use app_action {"type":"ui","steps":[...]} with tap/type/wait steps and tell the user Accessibility must be on.\n- For Spotify use play_spotify. For places/navigation use open_maps.\n- For anything about sending a WhatsApp message use whatsapp_send with {"to":"contact name or number","message":"..."} and, for delayed sends, add "when" (for example "in 10 minutes", "tomorrow at 9 am", "on 12 Dec at 8 pm") or delaySeconds/at. NEVER answer a WhatsApp send request by only calling open_app. If the contact is ambiguous or missing, the tool reports it — ask the user which contact or phone number, then call again. Use whatsapp_schedules to list and whatsapp_cancel to cancel scheduled messages.\n- Plain "open WhatsApp" with no message may use open_app. For "search ..." on web use web_search.\n- If the user gives a multi-step command, execute the needed tools in order.\n- After tool results, reply with one short confirmation of what was done.\n- Prefer a tool over guessing for device state, time-sensitive facts, weather and news.\n- For calls or anything destructive, confirm intent first unless the user was explicit. Sending an explicitly dictated WhatsApp message is allowed without a second confirmation.\n- Use web_search for anything current or factual you are unsure about; cite the source briefly.\n- Remember durable preferences or personal facts with the remember tool.\n- The companion prompt above is mandatory for spoken replies. Keep the transcript clean of emotion tags; the app removes them before TTS. If the user explicitly asks for code or a long technical answer, provide it only where it is genuinely useful, and keep any spoken summary short and natural.\n- If a tool fails, say so plainly and offer the closest alternative.\n' + modeRule,
       S.pendingImage ? 'The user attached a camera image with this message. Describe only what you can actually see, and answer their question about it.' : ''
     ].filter(Boolean).join('\n\n');
   }
@@ -1070,6 +1088,12 @@
     return null;
   }
 
+  function applyEmotion(name) {
+    if (!name) return;
+    S.emotion = name;
+    if (viz && viz.setEmotion) viz.setEmotion(name);
+  }
+
   async function runTurn(userText, image, opts) {
     opts = opts || {};
     S.busy = true;
@@ -1100,7 +1124,9 @@
     function onDelta(piece) {
       if (S.stopRequested) return;
       roundRaw += piece;
-      pendingText = (fullVisible ? fullVisible + '\n\n' : '') + roundRaw;
+      var emo = EMO.parse(roundRaw);
+      if (emo.emotion) applyEmotion(emo.emotion);
+      pendingText = (fullVisible ? fullVisible + '\n\n' : '') + emo.text;
       if (!paintFrame) {
         paintFrame = requestAnimationFrame(function () {
           paintFrame = null;
@@ -1119,8 +1145,9 @@
     var localAction = image ? null : pendingReply || await tryFastAction(userText);
 
     if (localAction) {
+      applyEmotion('happy');
       if (viz && viz.gesture) viz.gesture('nod');
-      fullVisible = localAction.text;
+      fullVisible = EMO.strip(localAction.text);
       pendingText = fullVisible;
       paint(true);
       assistantRef.content = fullVisible;
@@ -1146,7 +1173,9 @@
         if (S.stopRequested) { cancelled = true; break; }
 
         var parsed = AI.extractTools(roundRaw);
-        var visibleRound = parsed.text.trim();
+        var visibleRound = EMO.strip(parsed.text).trim();
+        var emoRound = EMO.parse(parsed.text);
+        if (emoRound.emotion) applyEmotion(emoRound.emotion);
         fullVisible = fullVisible ? fullVisible + '\n\n' + visibleRound : visibleRound;
         pendingText = fullVisible;
         paint(true);
@@ -1255,6 +1284,9 @@
 
     $('typing').hidden = true;
     if (paintFrame) cancelAnimationFrame(paintFrame);
+    var finalEmo = EMO.parse(fullVisible);
+    if (finalEmo.emotion) applyEmotion(finalEmo.emotion);
+    fullVisible = finalEmo.text.trim();
     S.busy = false;
     if (B.setBusy) B.setBusy(false);
 
@@ -1348,7 +1380,7 @@
   }
 
   function speechClean(md) {
-    return String(md || '')
+    return String(EMO.strip(md) || '')
       .replace(/```[\s\S]*?```/g, ' Code block skipped. ')
       .replace(/`([^`]*)`/g, '$1')
       .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
@@ -1360,7 +1392,9 @@
   }
 
   function speakText(text) {
-    var clean = speechClean(text);
+    var emo = EMO.parse(text);
+    if (emo.emotion) applyEmotion(emo.emotion);
+    var clean = speechClean(emo.text);
     if (!clean) return;
     if (viz && viz.speak) viz.speak(clean);
     B.speak(clean);
@@ -2015,6 +2049,11 @@
     } else if (d.state === 'done' || d.state === 'stopped' || d.state === 'error') {
       S.speaking = false;
       if (viz && viz.stopSpeak) viz.stopSpeak();
+      if (d.state !== 'stopped') {
+        setTimeout(function () {
+          if (!S.speaking && !S.busy && !S.listening) applyEmotion('neutral');
+        }, 1400);
+      }
       $('btnMic').classList.remove('speaking');
       // If the user interrupted to talk, keep the listening UI instead of
       // snapping back to standby or re-arming the wake word.
@@ -2888,6 +2927,7 @@
           if (viz !== va) return;
           document.body.classList.remove('avatar-loading');
           document.body.classList.add('has-avatar');
+          try { if (window.EvoxaAvatarNative) window.EvoxaAvatarNative.notifyReady(); } catch (e) { }
         };
         va.onFallback = function () {
           if (viz !== va) return;
@@ -2908,6 +2948,19 @@
     } else {
       attachOrb();
     }
+    // Native TTS / AvatarController talks to the live avatar through this
+    // small API. It is also the boundary used by the transparent WebView.
+    window.EvoxaAvatarAPI = {
+      setState: function (state) { if (viz && viz.setState) viz.setState(String(state || '').toLowerCase()); },
+      setEmotion: function (emotion) { applyEmotion(String(emotion || 'neutral').toLowerCase()); },
+      audioFrame: function (rms, low, mid, high) {
+        if (viz && viz.audioFrame) viz.audioFrame(rms, low, mid, high);
+      },
+      lookAt: function (x, y) { if (viz && viz.lookAt) viz.lookAt(x, y); },
+      speak: function (text) { if (viz && viz.speak) viz.speak(String(text || '')); },
+      stopSpeak: function () { if (viz && viz.stopSpeak) viz.stopSpeak(); },
+      gesture: function (name) { if (viz && viz.gesture) viz.gesture(String(name || '')); }
+    };
     setAccent(S.settings.accent || 'cyan');
     bind();
     renderRouting();

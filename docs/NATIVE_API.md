@@ -152,6 +152,34 @@ re-downloading. All of this is refused when `debuggable=false`.
 The same hooks are exposed in-app via `diagSet` for UI-UX's hidden diagnostics
 screen (long-press version).
 
+
+## Avatar bridge (window.EvoxaAvatarNative and window.EvoxaAvatarAPI)
+
+`AvatarController` is exposed to the page as `EvoxaAvatarNative`; the web app
+exposes the renderer side as `window.EvoxaAvatarAPI`. The native assistant calls
+the latter for every TTS/emotion change.
+
+```js
+// Native -> JS (implemented by app.js; idempotent and safe before load)
+EvoxaAvatarAPI.setState('idle'|'listening'|'thinking'|'speaking'|'offline')
+EvoxaAvatarAPI.setEmotion('happy'|'thinking'|'surprised'|'playful'|'serious')
+EvoxaAvatarAPI.audioFrame(rms, low, mid, high)   // 0..1, ~50 Hz
+EvoxaAvatarAPI.lookAt(x, y)                      // -1..1
+EvoxaAvatarAPI.speak(text)                       // text-timeline fallback
+EvoxaAvatarAPI.stopSpeak()                       // closes the mouth instantly
+EvoxaAvatarAPI.gesture('nod'|'wave'|'listen'|'think'|'point'|'shrug')
+
+// JS -> Native
+EvoxaAvatarNative.notifyReady()                  // VRM is loaded and rendering
+```
+
+`TtsLipSync` synthesizes speech to `cacheDir/tts/*.wav`, plays it with an
+`AudioTrack`, and pushes Visualizer waveform/FFT frames through
+`AvatarController.audioFrame`. If synthesis or Visualizer fails within 6.5 s,
+`MainActivity` falls back to `TextToSpeech.speak`; `speak(text)` then drives a
+word-timeline viseme animation. `EmotionTagParser` strips tags before either
+path and supplies `setEmotion`.
+
 ## Known gaps (as of this scaffold)
 
 1. No native llama.cpp runner yet — needs NDK/arm64 build; `EngineFactory`

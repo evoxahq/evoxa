@@ -1,0 +1,18 @@
+Evoxa companion — model credits
+================================
+
+avatar.vrm is the user-supplied rigged VRM model "AvatarSample_A" by the
+VRoid Project. It is stored byte-for-byte as uploaded; Evoxa does not
+recolour, re-bake or otherwise modify the model.
+
+  Title:    AvatarSample_A
+  Author:   VRoid Project
+  Format:   VRM 0.0 (GLB), 54 humanoid bones, 10 spring-bone groups
+  Licence:  The embedded VRM metadata records licenseName "Other" and links
+            the VRoid Hub licence terms that allow use by everyone, including
+            modification and redistribution.
+            https://vroid.pixiv.help/hc/en-us/articles/4402752731289
+
+The model is rendered locally with three.js and @pixiv/three-vrm
+(MIT licence), both bundled in app/src/main/assets/vrm_viewer/.
+No model data, texture, lip-sync frame or render leaves the device.

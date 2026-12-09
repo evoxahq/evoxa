@@ -4,6 +4,9 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const ROOT = path.resolve(__dirname, '../../app/assets');
+// Mirrors the APK: app/src/main/assets is merged over app/assets at build time.
+const SRC = path.resolve(__dirname, '../../app/src/main/assets');
+const ROOTS = [ROOT, SRC];
 const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.woff2': 'font/woff2' };
 
 const store = {
@@ -31,8 +34,9 @@ let schedules = [];
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
-  const f = path.join(ROOT, p);
-  if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
+  let f = null;
+  for (const r of ROOTS) { const c = path.join(r, p); if (c.startsWith(r) && fs.existsSync(c)) { f = c; break; } }
+  if (!f) { res.writeHead(404); res.end(); return; }
   if (p === '/index.html') {
     let html = fs.readFileSync(f, 'utf8');
     html = html.replace('<script src="js/bridge.js">',

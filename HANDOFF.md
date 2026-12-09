@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-08** · release **2.7** (versionCode 18)
+Last updated: **2026-12-09** · release **2.8** (versionCode 19)
 
 ---
 
@@ -15,9 +15,50 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-2.7.apk` (2.6 MB)
-- SHA-256: `29d2fa6b55cf229359075f445e8016cc7f161666d82da6a975448a1d5ac43530`
+- Release APK: `build/Evoxa-2.8.apk` (27.2 MB)
+- SHA-256: `0db87669f624e9be6893adc93fa340d89fd69459c95b73772062d653d85a6a24`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
+
+## Current release highlights (2.8)
+
+- **The attached model is the companion.** The user's uploaded VRM is stored
+  byte-for-byte at `app/src/main/assets/avatar.vrm` (26,781,812 bytes; VRM 0.0,
+  54 humanoid bones, 10 spring groups, MToon). It replaced the recoloured
+  **Sendagaya Shino** placeholder, which was deleted. The viewer and Three.js +
+  `@pixiv/three-vrm` bundle moved to `app/src/main/assets/vrm_viewer/`;
+  `tools/build.sh` merges `app/src/main/assets` over `app/assets` and passes
+  `aapt2 -0 .vrm -0 .glb` so the model is Stored, never deflated.
+- **Real audio-driven lip-sync.** `TtsLipSync.java` calls
+  `TextToSpeech.synthesizeToFile`, parses the WAV, plays it through an
+  `AudioTrack`, and reads RMS/spectrum from a `Visualizer` on that session.
+  `AvatarController.audioFrame()` forwards 0..1 values to
+  `EvoxaAvatarAPI.audioFrame`, which blends `aa/ih/ou/ee/oh` with 0.35 attack
+  and 0.20 release. If synthesis, playback or Visualizer fails (or takes
+  >6.5 s), `MainActivity` falls back to `tts.speak` plus the text-timeline
+  visemes. STOP/barge-in calls `voice.stop()` and closes the mouth instantly.
+- **Emotion tags, stream-safe.** `app/assets/js/emotion.js` and
+  `EmotionTagParser.java` strip `[HAPPY] [THINKING] [SURPRISED] [PLAYFUL]
+  [SERIOUS]` from display and TTS while exposing the latest emotion and cue
+  offsets. A trailing partial tag is held back during streaming. `app.js`
+  applies the emotion to the avatar and resets to neutral after speech.
+- **Companion system prompt.** `buildSystem()` now opens with the supplied
+  companion prompt: exactly one leading emotion tag, optional mid-reply shift,
+  contractions, 1–3 concise spoken sentences, no markdown, URLs, emojis or raw
+  symbols, direct personal acknowledgements.
+- **Renderer rebuild.** `evoxa-vrm.js` has bust/chest framing, soft
+  key/fill/rim lighting, ACES filmic exposure, 60 fps, `removeUnnecessaryVertices`,
+  `removeUnnecessaryJoints`, `combineSkeletons`, `combineMorphs`,
+  `rotateVRM0`, `frustumCulled = false`, gaze target, natural 2.5–5.5 s blinks
+  with double-blinks, breathing/sway, listening lean and micro-nods, thinking
+  hand pose, speaking micro-nods, and gestures. The obsolete procedural sailor
+  collar is gone.
+- **Native presentation layer.** `VrmAvatarView` is a transparent,
+  hardware-accelerated WebView; `AvatarController` is exposed to JS as
+  `EvoxaAvatarNative` and drives `window.EvoxaAvatarAPI`. `app.js` calls
+  `notifyReady()` when the VRM is up. WebGL/model failure still falls back to
+  the orb.
+- **APK growth.** 27,215,663 bytes because the model ships uncompressed, with
+  no network download at runtime.
 
 ## Current release highlights (2.7)
 
@@ -442,11 +483,12 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
 | `app/assets/js/whatsapp.js` | WhatsApp intent parser, contact resolution, chooser, scheduling UI |
 | `app/assets/js/ai.js` | Provider registry, routing, fallbacks, offline brain, tool help |
 | `app/assets/js/bridge.js` | JS ↔ native bridge (+ browser speech fallback, WhatsApp wrappers) |
-| `app/assets/js/evoxa-vrm.js` | VRM companion: humanoid rig, expressions, lip sync, gaze, gestures, collar |
-| `app/assets/js/vendor/three-vrm.min.js` | Bundled Three.js + GLTFLoader + three-vrm 3.6.1 (MIT) |
-| `app/assets/models/evoxa-girl.vrm` | CC0 anime companion model, recoloured (5.1 MB) |
-| `app/assets/models/CREDITS.txt` | Model attribution and licence |
-| `tools/avatar/bake.py` | Offline VRM recolour / texture shrink / GLB repack |
+| `app/src/main/assets/vrm_viewer/evoxa-vrm.js` | VRM companion: rig, expressions, audio lip sync, gaze, gestures |
+| `app/src/main/assets/vrm_viewer/three-vrm.min.js` | Bundled Three.js + GLTFLoader + three-vrm 3.6.1 (MIT) |
+| `app/src/main/assets/avatar.vrm` | The attached rigged VRM (26.8 MB, Stored uncompressed) |
+| `app/src/main/assets/vrm_viewer/CREDITS.txt` | Model attribution and licence |
+| `app/assets/js/emotion.js` | Stream-safe emotion tag parser (`window.EvoxaEmotion`) |
+| `app/src/ai/evoxa/app/{VrmAvatarView,AvatarController,EmotionTagParser,TtsLipSync}.java` | Transparent avatar WebView, native JS control, tag parser, TTS/WAV/Visualizer lip-sync |
 | `app/assets/js/orb.js` | 2D orb visualizer and the visualizer API reference/fallback |
 | `app/assets/index.html`, `css/app.css` | HUD UI, avatar stage, settings |
 | `tools/build.sh` | aapt2 → javac → D8 → zipalign → apksigner |
@@ -457,46 +499,50 @@ again, ask for a fresh **Copy voice log** — it now starts with `recognizers �
 
 ## 3D companion (`evoxa-vrm.js`)
 
-The stage renders a real anime girl: the CC0 VRoid sample model “Sendagaya
-Shino”, recoloured offline into Evoxa's palette. Three.js and `three-vrm` are
-bundled together in `vendor/three-vrm.min.js`, so the whole pipeline is local.
-The 2D orb remains the fallback.
+The stage renders the user's attached model. Three.js and `three-vrm` are
+bundled locally in `app/src/main/assets/vrm_viewer/`, so nothing loads from the
+network. The 2D orb remains the fallback.
 
-- **Model:** `app/assets/models/evoxa-girl.vrm` (5.1 MB, VRM 0.x, ~45k tris,
-  54 humanoid bones, 29 textures, 17 spring-bone hair groups). `CREDITS.txt`
-  records the CC0 licence. `tools/avatar/bake.py` rebuilt it from the 15 MB
-  source: chestnut hair, brown eyes, cream sailor-style top, navy pleated
-  skirt, royal-blue ribbon, navy shoes; textures were downscaled/re-encoded and
-  the GLB repacked. The collar is a small generated mesh with a canvas texture,
-  anchored to the chest bone.
+- **Model:** `app/src/main/assets/avatar.vrm` (26,781,812 bytes, VRM 0.0, 54
+  humanoid bones, 10 spring-bone groups, MToon materials, expressions
+  `neutral/a/i/u/e/o/blink/blink_l/blink_r/angry/fun/joy/sorrow/unknown`). It
+  is the user's upload stored byte-for-byte; never re-bake or recolour it.
+  `CREDITS.txt` records the VRoid Project terms. The old 5.1 MB Shino model and
+  `tools/avatar/bake.py` are gone.
 - **Boot:** `start()` creates `new window.EvoxaAvatar($('avatar3d'))` unless
   **3D companion** is off or the device reports < 2 GB RAM / ≤ 2 cores. The
   module loads the VRM asynchronously, shows the **Summoning companion** loader,
-  then adds `body.has-avatar` on `onReady`. On init/load/WebGL/timeout failure
-  it calls `onFallback`, disposes itself and builds the orb, so the stage never
-  dies. `body.avatar-loading` hides the idle orb while loading.
+  then adds `body.has-avatar` on `onReady` and calls
+  `EvoxaAvatarNative.notifyReady()`. On init/load/WebGL/timeout failure it calls
+  `onFallback`, disposes itself and builds the orb, so the stage never dies.
+  `body.avatar-loading` hides the idle orb while loading.
+- **Mobile pass:** `VRMUtils.removeUnnecessaryVertices`, `removeUnnecessaryJoints`,
+  `combineSkeletons`, `combineMorphs`, `rotateVRM0`; every mesh has
+  `frustumCulled = false`; DPR capped at 1.6; 60 fps; ACES filmic exposure with
+  soft key/fill/rim and a small accent glow. Camera frames head + chest.
 - **Rig/animation:** normalized humanoid bones (hips, spine, chest, upperChest,
   neck, head, shoulders, arms, hands, legs). `_update()` resets the rest pose,
-  applies a relaxed stance, the state pose, idle breathing/sway and gestures,
-  then `vrm.update(dt)` runs expressions and spring bones. Rendered at ~30 fps
-  with DPR capped at 1.75 and no shadows/postprocessing.
-- **Face:** `speak(text)` builds a deterministic word/viseme timeline and
-  drives the VRM expressions `aa`, `oh` and `ee`; `stopSpeak()` closes the mouth
-  and is called on every non-speaking state (done, barge-in, STOP). A random
-  timer drives `blink`; `happy` follows the state. Gaze uses `vrm.lookAt` with
-  a target that drifts when idle and locks on during conversation. The base
-  model faces −Z, so the scene is rotated 180° to face the camera.
+  applies a relaxed stance, state pose, emotion posture, idle breathing/sway and
+  gestures, then `vrm.update(dt)` runs expressions and spring bones.
+- **Face/lip-sync:** native `TtsLipSync` sends `audioFrame(rms, low, mid, high)`
+  from a `Visualizer` on the TTS `AudioTrack`; the JS blends all five visemes
+  (`aa/ih/ou/ee/oh`) with 0.35 attack / 0.20 release. If native frames stop for
+  420 ms, it uses `speak(text)`'s deterministic word timeline. `stopSpeak()`
+  zeroes every viseme and is called on done, barge-in and STOP.
+- **Life signs:** randomized 2.5–5.5 s blinks with occasional double-blinks,
+  gaze drift at rest, finger tracking, listening lean/micro-nods, thinking hand
+  pose, speaking micro-nods tied to amplitude, breathing and weight shift.
+- **Emotion:** `setEmotion('happy'|'thinking'|'surprised'|'playful'|'serious')`
+  maps to VRM expression weights and head/neck pose. `EmotionTagParser` in JS
+  and Java removes tags from display/TTS and feeds the latest emotion.
 - **States/gestures:** idle, listening/wake, thinking/responding, speaking and
   offline poses, plus nod, wave, listen, think, point and shrug. Accent changes
   recolour the rim/glow lights (`cyan`, `violet`, `emerald`, `amber`, `rose`).
-- **Testing:** `avatarcheck.cjs` is a shipped-asset integrity test: parses the
-  GLB/VRM, checks the redistributable licence, humanoid bones, expressions,
-  thumbnail size, the vendor symbols, the `EvoxaAvatar` API and the app wiring.
-  The browser preview used during development lives in the gitignored
-  `build/vrm/` folder; screenshots need the WebGL canvas copied into a 2D canvas
-  first. Keep the preset names (`aa`/`oh`/`ee`, `blink`, `happy`) and the public
-  API when swapping the model; update `CREDITS.txt` and the bake script if the
-  new model needs a different palette.
+- **Testing:** `avatarcheck.cjs` validates the GLB/VRM, licence, bones,
+  expressions, spring groups, the module API/optimisations, emotion parser,
+  native lip-sync wiring and version. The browser preview lives in gitignored
+  `build/vrm/`; direct WebGL screenshots are black, so render to a
+  `WebGLRenderTarget`, read pixels, flip Y into a 2D canvas.
 
 ## Build
 
@@ -511,7 +557,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 18 --version-name 2.7`; bump both
+The script currently hardcodes `--version-code 19 --version-name 2.8`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `EXPORT-README.md`, `SHA256SUMS.txt`
 and this file. Rebuild the source/full-project export zips last.
@@ -532,7 +578,7 @@ node appactiontest.cjs # incognito, Google search, clock alarm/timer, command ba
 node avatarcheck.cjs  # avatar VRM, bones, expressions, assets, app wiring
 ```
 
-All nine pass as of 2.7. They mock the native layer, so they cannot catch
+All nine pass as of 2.8. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer`, `AudioRecord`, contacts, alarm or accessibility
 failures. The WhatsApp test mocks `whatsappContacts` / `whatsappSend` /
 `whatsappSchedule`; real contact matching, alarm delivery and lock-screen

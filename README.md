@@ -2,11 +2,11 @@
 
 **A JARVIS-class personal AI for Android — free models, on-device voice, real device control.**
 
-Evoxa is a native Android app with a custom HUD-style interface. A real 3D anime companion — a CC0 VRM rendered on-device with three.js — hosts the screen. She idles, breathes, blinks, looks around, listens, thinks, lip-syncs every spoken answer, and gestures as actions run. Evoxa listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
+Evoxa is a native Android app with a custom HUD-style interface. A real 3D anime companion — a rigged VRM rendered on-device with three.js — hosts the screen. She breathes, blinks, holds your gaze, leans in to listen, thinks, lip-syncs every spoken answer from the actual TTS waveform, and changes expression and body language with the emotion of each reply. Evoxa listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (2.6 MB, signed, Android 8.0+, version 2.7 / code 18)
-- **Release copy:** [`build/Evoxa-2.7.apk`](build/Evoxa-2.7.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (27.2 MB, signed, Android 8.0+, version 2.8 / code 19)
+- **Release copy:** [`build/Evoxa-2.8.apk`](build/Evoxa-2.8.apk)
 
 ---
 
@@ -32,7 +32,7 @@ Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evo
 ### Verify the download
 
 ```
-sha256  a95cb205441cd50df3dcc98bf294c6785ec436c149975ee6601c4ca5730b54a0
+sha256  0db87669f624e9be6893adc93fa340d89fd69459c95b73772062d653d85a6a24
 ```
 
 APK signing certificate SHA-256:
@@ -59,10 +59,35 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 
 ---
 
+## Release highlights (2.8)
+
+- **The attached model is now the companion.** `avatar.vrm` is stored and served
+  uncompressed inside the APK (26.8 MB, no deflate) so it streams into WebGL
+  without a decompression stall. The old 5.1 MB placeholder model is gone.
+- **Audio-true lip-sync.** Native TTS synthesizes to a WAV, plays it through an
+  `AudioTrack` the app owns, and reads RMS + low/mid/high energy from a
+  `Visualizer` on that audio session. All five visemes blend from real speech,
+  with a 0.35 attack and 0.20 release; the mouth closes immediately on done,
+  pause, STOP or barge-in. A PCM envelope and the old text timeline remain as
+  fallbacks.
+- **Emotion tags end to end.** `EmotionTagParser` (JS + Java) strips
+  `[HAPPY] [THINKING] [SURPRISED] [PLAYFUL] [SERIOUS]` safely even mid-stream,
+  so tags never reach the transcript or the voice, while they drive the VRM
+  expression, brows, head tilt and posture. The system prompt now asks for
+  exactly one leading tag, optional mid-reply shifts, spoken contractions,
+  1–3 concise sentences, and no markdown, URLs, emojis or raw symbols.
+- **More alive at rest.** 60 fps render loop, bust framing, soft key/fill/rim
+  lighting, randomized 2.5–5.5 s blinks with double-blinks, breathing, weight
+  shift, listening lean with micro-nods, thinking gaze and hand pose, and
+  speaking micro-nods tied to loud syllables.
+- **Mobile WebGL pass.** `removeUnnecessaryVertices`, `combineSkeletons`,
+  `combineMorphs`, `rotateVRM0`, `frustumCulled = false`, capped device pixel
+  ratio and a transparent hardware-accelerated `VrmAvatarView`.
+
 ## What it can do
 
 ### Talk and listen
-- **A real 3D companion on the stage.** A CC0 anime schoolgirl (long chestnut hair, brown eyes, cream sailor top, navy pleated skirt and blue ribbon) is rendered on-device from a VRM with three.js. She breathes, blinks, looks around, leans in to listen, thinks, lip-syncs every spoken answer and gestures as actions run. Her hair and skirt move with spring bones. Turn her off in **Settings → Interface → 3D companion** for the classic orb; low-RAM devices keep the orb automatically.
+- **A real 3D companion on the stage.** The attached rigged VRM (54 humanoid bones, 10 spring-bone groups, MToon cel-shading) is rendered on-device at 60 fps with three.js + `@pixiv/three-vrm`. She breathes, blinks at natural intervals (with occasional double-blinks), follows your finger, leans in while listening, thinks with a hand raised, and lip-syncs from the actual TTS waveform — all five visemes, fast attack and smooth release, closing instantly on STOP or barge-in. Emotion tags from the LLM drive her brows, cheeks, gaze and posture. Her hair and clothes run on spring bones. Turn her off in **Settings → Interface → 3D companion** for the classic orb; low-RAM devices keep the orb automatically.
 - Streaming chat with a live "reactor" orb that responds to your voice level (the orb is also the visual fallback).
 - Native Android **text-to-speech** (choose any installed voice, rate, pitch).
 - Native **speech recognition** with live partial results and automatic retry after transient errors.
@@ -132,6 +157,11 @@ app/
   src/ai/evoxa/app/
     MainActivity.java      WebView shell, TTS, continuous STT, intents,
                            alarms/reminders, streaming HTTP, JS bridge
+    VrmAvatarView.java     Transparent, hardware-accelerated avatar WebView
+    AvatarController.java  Native → JS avatar control surface
+    EmotionTagParser.java  Stream-safe [HAPPY]/[THINKING]/… tag parser
+    TtsLipSync.java        Synthesize-to-WAV, AudioTrack playback and
+                           Visualizer mouth frames
     ReminderReceiver.java   Notification receiver for reminders
     WhatsAppKit.java        Contact lookup, chat intents, scheduling,
                             boot/restore, notifications, auto-send records
@@ -150,16 +180,19 @@ app/
     css/app.css             Full visual system, responsive phone layout
     js/bridge.js            Native <-> web bridge + browser fallback
     js/markdown.js          Tiny safe Markdown renderer
-    js/evoxa-vrm.js         VRM companion: bones, expressions, lip sync, gestures
-    js/vendor/three-vrm.min.js  Bundled Three.js + three-vrm runtime
-    models/evoxa-girl.vrm   CC0 anime companion model (recoloured)
-    models/CREDITS.txt      Model attribution and licence
+    js/emotion.js           Stream-safe emotion tag parser and cues
     js/orb.js               Canvas voice reactor and visualizer fallback
     js/ai.js                Provider routing, SSE streaming, tool protocol,
                             web search, offline brain
     js/whatsapp.js          WhatsApp parser, contact resolution, scheduling UI
     js/app.js               App state, voice, memory, settings, camera, UI
     fonts/                  Bundled Orbitron + Space Grotesk
+  src/main/assets/
+    avatar.vrm              The attached rigged VRM (stored uncompressed)
+    vrm_viewer/
+      evoxa-vrm.js          Companion rig: bones, expressions, lip sync, gestures
+      three-vrm.min.js      Bundled Three.js + three-vrm runtime
+      CREDITS.txt           Model attribution and licence
 tools/
   build.sh                  aapt2 -> javac -> d8 -> zip -> zipalign -> apksigner
   zipalign.py               4-byte alignment without Android build tools
@@ -201,10 +234,10 @@ node stoptest.cjs   # STOP aborts thinking (button, notification, voice barge)
 node braintest.cjs  # keyless built-in provider + Groq reasoning request
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 node appactiontest.cjs # incognito, Google search, alarm/timer, command bar
-node avatarcheck.cjs  # avatar VRM, bones, expressions, assets, app wiring
+node avatarcheck.cjs  # VRM rig, emotion parser, lip-sync and native wiring
 ```
 
-All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end. The companion is a WebGL/VRM pipeline, so `avatarcheck.cjs` validates the shipped model, rig, expressions and bundle instead of rasterising it in Node; the browser preview used during development is kept out of the repository.
+All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end. The companion is a WebGL/VRM pipeline, so `avatarcheck.cjs` validates the shipped model, rig, expressions, emotion parser, TTS analyser and native wiring instead of rasterising it in Node; the browser preview used during development is kept out of the repository.
 
 ---
 
@@ -262,12 +295,13 @@ No SMS-reading, location, or background location access is requested. SMS opens 
 
 ## Credits
 
-- Companion model: **Sendagaya Shino** by the VRoid Project, CC0. Recoloured for
-  Evoxa (chestnut hair, brown eyes, cream sailor-style top, navy pleated skirt,
-  royal-blue ribbon). See `app/assets/models/CREDITS.txt`.
+- Companion model: **AvatarSample_A** by the VRoid Project, supplied by the
+  user and stored byte-for-byte as `app/src/main/assets/avatar.vrm`. Its
+  embedded VRM terms allow use by everyone, modification and redistribution.
+  See `app/src/main/assets/vrm_viewer/CREDITS.txt`.
 - Renderer: [three.js](https://threejs.org) and
   [@pixiv/three-vrm](https://github.com/pixiv/three-vrm), both MIT, bundled in
-  `app/assets/js/vendor/three-vrm.min.js`.
+  `app/src/main/assets/vrm_viewer/three-vrm.min.js`.
 
 ---
 
