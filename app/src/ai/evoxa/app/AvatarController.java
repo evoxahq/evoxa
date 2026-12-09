@@ -23,6 +23,8 @@ public final class AvatarController {
     private volatile boolean ready = false;
     private volatile String lastState = "idle";
     private volatile String lastEmotion = "neutral";
+    private volatile String lastAction = "";
+    private volatile long lastActionAt = 0L;
 
     public AvatarController(WebView web) {
         this.web = web;
@@ -70,6 +72,21 @@ public final class AvatarController {
     public void gesture(String name) {
         if (name == null) return;
         call("gesture", JSONObject.quote(name));
+    }
+
+    /** Run a full-body procedural performance by name (dance, sleep, kiss…). */
+    public void doAction(String name) {
+        if (name == null) return;
+        String n = EmotionTagParser.normalizeAction(name);
+        if (n.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        // The stream and the TTS pass can both observe the same tag; only one
+        // performance should start.
+        if (n.equals(lastAction) && now - lastActionAt < 5000L) return;
+        lastAction = n;
+        lastActionAt = now;
+        if ("idle".equals(n) || "stop".equals(n) || "reset".equals(n)) lastAction = "";
+        call("doAction", JSONObject.quote(n));
     }
 
     /**

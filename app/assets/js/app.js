@@ -635,6 +635,13 @@
       '- Use [SERIOUS] for urgent warnings, system errors, focus tasks, or important reminders.',
       '- Never invent custom tags outside those five, and never explain or mention the tags.',
       '',
+      '### Physical Performance Rules',
+      '- You control a full-body anime avatar. When the user asks you to do something physical, actually perform it by starting the reply with one action tag: [ACTION:name].',
+      '- Valid names: dance, wave, hug, kiss, blow_kiss, sleep, wake, sit, stand, jump, spin, bow, clap, stretch, laugh, cry, angry, shy, cover_face, heart_hands, peace, salute, pray, think, look_around, yawn, sneeze, sing, walk, run, point, shrug, lean, hip_sway, fix_hair, nod, shake_head, talk, idle.',
+      '- You may combine one emotion tag and one action tag, for example: [HAPPY][ACTION:dance] Dancing for you.',
+      '- Use an action tag only when the user asks for a physical action or when you genuinely want to emote. Never explain the tag, never show its syntax, and never claim a movement you did not tag.',
+      '- Normal conversation should stay physically calm and varied. Do not perform the same action on every message, and use [ACTION:idle] when asked to stop.',
+      '',
       '### Spoken Delivery & TTS Rules',
       '- Write strictly for the ear, not the eye: use natural contractions (I\'m, you\'ve, let\'s, that\'s) and flowing spoken rhythm.',
       '- Keep responses concise (1-3 crisp sentences for normal commands; break longer explanations into short, breathable clauses).',
@@ -923,6 +930,81 @@
     return h + ':' + mm + ' ' + (hour < 12 ? 'AM' : 'PM');
   }
 
+  // Physical performances the companion can do on her own rig. The LLM can
+  // request the same clips with [ACTION:name]; this table also makes the most
+  // common spoken requests work instantly and offline.
+  var ACTION_PHRASES = [
+    ['stop dancing', 'idle'], ['stop dancing now', 'idle'], ['stop the dance', 'idle'],
+    ['wave hello', 'wave'], ['wave at me', 'wave'], ['wave', 'wave'],
+    ['go to sleep', 'sleep'], ['get some sleep', 'sleep'], ['take a nap', 'sleep'],
+    ['sleep now', 'sleep'], ['sleep', 'sleep'],
+    ['wake up', 'wake'], ['wake', 'wake'],
+    ['blow me a kiss', 'blow_kiss'], ['blow a kiss', 'blow_kiss'], ['blow kiss', 'blow_kiss'],
+    ['give me a kiss', 'kiss'], ['kiss me', 'kiss'], ['kiss', 'kiss'],
+    ['give me a hug', 'hug'], ['hug me', 'hug'], ['hug', 'hug'], ['cuddle me', 'hug'],
+    ['do a little dance', 'dance'], ['do a dance', 'dance'], ['dance for me', 'dance'], ['dance', 'dance'],
+    ['sit down', 'sit'], ['sit', 'sit'], ['stand up', 'stand'], ['stand', 'stand'],
+    ['spin around', 'spin'], ['turn around', 'spin'], ['twirl', 'spin'], ['spin', 'spin'],
+    ['take a bow', 'bow'], ['bow', 'bow'],
+    ['clap your hands', 'clap'], ['clap', 'clap'], ['applaud', 'clap'],
+    ['stretch', 'stretch'], ['laugh', 'laugh'], ['giggle', 'laugh'], ['cry', 'cry'],
+    ['act angry', 'angry'], ['get angry', 'angry'], ['act shy', 'shy'], ['be shy', 'shy'],
+    ['cover your face', 'cover_face'], ['hide your face', 'cover_face'],
+    ['make heart hands', 'heart_hands'], ['make a heart', 'heart_hands'], ['heart hands', 'heart_hands'],
+    ['peace sign', 'peace'], ['peace', 'peace'], ['salute', 'salute'], ['pray', 'pray'],
+    ['think', 'think'], ['look around', 'look_around'], ['yawn', 'yawn'], ['sneeze', 'sneeze'],
+    ['sing a song', 'sing'], ['sing', 'sing'], ['walk', 'walk'], ['run', 'run'],
+    ['point at me', 'point'], ['point', 'point'], ['shrug', 'shrug'], ['lean', 'lean'],
+    ['sway your hips', 'hip_sway'], ['hip sway', 'hip_sway'],
+    ['fix your hair', 'fix_hair'], ['fix hair', 'fix_hair'],
+    ['nod your head', 'nod'], ['nod', 'nod'], ['shake your head', 'shake_head']
+  ];
+  ACTION_PHRASES.sort(function (a, b) { return b[0].length - a[0].length; });
+
+  var ACTION_REPLY = {
+    dance: 'Dancing for you.', wave: 'Hi there.', sleep: 'Okay, I will rest my eyes for a bit.',
+    wake: 'I am awake.', kiss: 'Mwah.', blow_kiss: 'Here is a kiss, just for you.',
+    hug: 'Come here.', sit: 'Sitting down.', stand: 'Standing up.', jump: 'Hop!',
+    spin: 'Wheee!', bow: 'Thank you.', clap: 'Yay!', stretch: 'Mmm, that feels good.',
+    laugh: 'Hehe.', cry: 'I feel a little sad.', angry: 'Hmph.', shy: 'You are making me blush.',
+    cover_face: 'I am hiding.', heart_hands: 'Love you.', peace: 'Peace.',
+    salute: 'At your service.', pray: 'Please.', think: 'Hmm.', look_around: 'Where is it?',
+    yawn: 'I am sleepy.', sneeze: 'Achoo!', sing: 'La la la.', walk: 'Walking.',
+    run: 'Running!', point: 'That one.', shrug: 'I do not know.', lean: 'Just relaxing.',
+    hip_sway: 'Feeling cute.', fix_hair: 'One second.', nod: 'Yes.', shake_head: 'No.',
+    idle: 'Okay.'
+  };
+
+  var ACTION_EMOTION = {
+    sleep: 'thinking', cry: 'serious', angry: 'serious', shy: 'playful',
+    dance: 'happy', hug: 'happy', kiss: 'happy', blow_kiss: 'playful',
+    heart_hands: 'happy', laugh: 'happy', sing: 'happy', peace: 'playful'
+  };
+
+  function actionFromCommand(text) {
+    var low = String(text || '').toLowerCase().replace(/[.!?,;]+$/, '').trim();
+    if (!low || low.length > 64) return '';
+    var body = low
+      .replace(/^(?:(?:okay|ok|hey|evoxa|please|now|just|so)[\s,]+)+/, '')
+      .replace(/^(?:(?:can|could|would|will)\s+you\s+|you\s+(?:should|can|could)\s+|let'?s\s+)+/, '')
+      .replace(/^(?:please\s+)+/, '')
+      .trim();
+    if (!body) return '';
+    var words = body.replace(/^(?:do|perform|show\s+me|show|give\s+me|give)\s+(?:a|an|the|your|some)\s+/, '');
+    for (var i = 0; i < ACTION_PHRASES.length; i++) {
+      var phrase = ACTION_PHRASES[i][0];
+      var name = ACTION_PHRASES[i][1];
+      if (body === phrase || body.indexOf(phrase + ' ') === 0 ||
+          words === phrase || words.indexOf(phrase + ' ') === 0) {
+        var after = (body.indexOf(phrase + ' ') === 0 ? body.slice(phrase.length) : '').trim();
+        if (!after || /^(?:for me|for us|please|now|again|a bit|a little|slowly|cutely|happily|like this|like that|with me|a song|something)\b/.test(after)) {
+          return name;
+        }
+      }
+    }
+    return '';
+  }
+
   // Fast, deterministic actions that should never depend on a cloud round trip.
   async function tryFastAction(text) {
     var t = stripCommand(text);
@@ -934,6 +1016,16 @@
     if (WA && WA.isWhatsApp(t)) {
       var wa = WA.handle(t);
       if (wa) return wa;
+    }
+
+    // Physical performances on her own body (dance, sleep, kiss, hug, …).
+    var actName = actionFromCommand(t);
+    if (actName) {
+      return {
+        text: ACTION_REPLY[actName] || 'Okay.',
+        action: actName,
+        emotion: ACTION_EMOTION[actName] || ''
+      };
     }
 
     // Incognito / private browsing, intent-first with an on-screen fallback.
@@ -1094,6 +1186,14 @@
     if (viz && viz.setEmotion) viz.setEmotion(name);
   }
 
+  function applyAction(name) {
+    var n = String(name || '').toLowerCase().trim();
+    if (!n) return;
+    S.lastAction = n;
+    if (viz && viz.doAction) viz.doAction(n);
+    else if (viz && viz.gesture) viz.gesture(n);
+  }
+
   async function runTurn(userText, image, opts) {
     opts = opts || {};
     S.busy = true;
@@ -1112,6 +1212,7 @@
     var paintFrame = null;
     var pendingText = '';
     var roundRaw = '';
+    var actionsSeen = 0;
     var cancelled = false;
 
     function paint(final) {
@@ -1126,6 +1227,12 @@
       roundRaw += piece;
       var emo = EMO.parse(roundRaw);
       if (emo.emotion) applyEmotion(emo.emotion);
+      if (emo.actions && emo.actions.length > actionsSeen) {
+        for (var ai = actionsSeen; ai < emo.actions.length; ai++) {
+          applyAction(emo.actions[ai].name);
+        }
+        actionsSeen = emo.actions.length;
+      }
       pendingText = (fullVisible ? fullVisible + '\n\n' : '') + emo.text;
       if (!paintFrame) {
         paintFrame = requestAnimationFrame(function () {
@@ -1145,8 +1252,10 @@
     var localAction = image ? null : pendingReply || await tryFastAction(userText);
 
     if (localAction) {
-      applyEmotion('happy');
-      if (viz && viz.gesture) viz.gesture('nod');
+      if (localAction.action) applyAction(localAction.action);
+      if (localAction.emotion) applyEmotion(localAction.emotion);
+      else if (!localAction.action) applyEmotion('happy');
+      if (!localAction.action && viz && viz.gesture) viz.gesture('nod');
       fullVisible = EMO.strip(localAction.text);
       pendingText = fullVisible;
       paint(true);
@@ -1202,6 +1311,7 @@
           { role: 'user', content: AI.toolResultsMessage(results) }
         ]);
         roundRaw = '';
+        actionsSeen = 0;
         pendingText = fullVisible;
         setState('thinking');
         $('typing').hidden = false;
@@ -2959,7 +3069,9 @@
       lookAt: function (x, y) { if (viz && viz.lookAt) viz.lookAt(x, y); },
       speak: function (text) { if (viz && viz.speak) viz.speak(String(text || '')); },
       stopSpeak: function () { if (viz && viz.stopSpeak) viz.stopSpeak(); },
-      gesture: function (name) { if (viz && viz.gesture) viz.gesture(String(name || '')); }
+      gesture: function (name) { if (viz && viz.gesture) viz.gesture(String(name || '')); },
+      doAction: function (name) { applyAction(String(name || '')); },
+      setAuto: function (on) { if (viz && viz.setAuto) viz.setAuto(on !== false); }
     };
     setAccent(S.settings.accent || 'cyan');
     bind();

@@ -86,7 +86,7 @@ else {
   try { new vm.Script(src, { filename: modulePath }); }
   catch (e) { problems.push('evoxa-vrm.js does not parse: ' + e.message); }
   for (const api of ['setState', 'setLevel', 'setAccent', 'speak', 'stopSpeak', 'gesture',
-    'setEmotion', 'lookAt', 'audioFrame', 'dispose']) {
+    'setEmotion', 'lookAt', 'audioFrame', 'doAction', 'setAuto', 'dispose']) {
     if (!new RegExp('EvoxaAvatar\\.prototype\\.' + api + '\\s*=').test(src)) {
       problems.push('EvoxaAvatar API missing: ' + api);
     }
@@ -102,6 +102,10 @@ else {
   if (!/getNormalizedBoneNode/.test(src)) problems.push('module does not drive humanoid bones');
   if (/_addCollar/.test(src)) problems.push('procedural collar still present (the attached model has clothing)');
   if (!/requestAnimationFrame/.test(src) || /_acc < 0\.032/.test(src)) problems.push('renderer is not running at full frame rate');
+  for (const clip of ['dance', 'sleep', 'kiss', 'hug', 'sit', 'jump', 'spin', 'bow', 'clap', 'cry', 'heart_hands']) {
+    if (!new RegExp("name === '" + clip + "'").test(src)) problems.push('action clip missing: ' + clip);
+  }
+  if (!/_autoAction/.test(src) || !/AUTO_ACTIONS/.test(src)) problems.push('avatar has no self-directed idle actions');
 }
 
 // --------------------------------------------------------------- vendor lib
@@ -131,6 +135,9 @@ else {
     if (p.text !== 'Hello there.') problems.push('emotion parser leaves tags or drops text: ' + JSON.stringify(p.text));
     if (p.emotion !== 'thinking') problems.push('emotion parser did not report the last emotion');
     if (p.cues.length !== 2) problems.push('emotion parser did not record both cues');
+    const pa = E.parse('[HAPPY][ACTION:blow_kiss] Hello there.');
+    if (pa.text !== 'Hello there.') problems.push('action parser leaves tags in the transcript: ' + JSON.stringify(pa.text));
+    if (!pa.actions || pa.actions.length !== 1 || pa.actions[0].name !== 'blow_kiss') problems.push('action parser did not report the action');
   }
 }
 
@@ -146,11 +153,14 @@ if (!/new window\.EvoxaAvatar/.test(app)) problems.push('app.js never creates th
 if (!/onFallback/.test(app)) problems.push('app.js has no orb fallback for a failed avatar');
 if (!/window\.EvoxaAvatarAPI/.test(app)) problems.push('app.js does not expose EvoxaAvatarAPI to native');
 if (!/EvoxaEmotion/.test(app)) problems.push('app.js does not use the emotion parser');
+if (!/doAction/.test(app) || !/actionFromCommand/.test(app)) problems.push('app.js does not trigger avatar actions');
+if (!/ACTION:/.test(app) && !/ACTION\./.test(app)) problems.push('system prompt does not teach action tags');
 if (!/notifyReady/.test(app)) problems.push('app.js never tells native the avatar is ready');
 const system = app.slice(app.indexOf('function buildSystem'), app.indexOf('function friendlyTool'));
 for (const tag of ['HAPPY', 'THINKING', 'SURPRISED', 'PLAYFUL', 'SERIOUS']) {
   if (!system.includes(tag)) problems.push('system prompt missing emotion rule ' + tag);
 }
+if (!/ACTION:name/.test(system)) problems.push('system prompt missing physical performance rules');
 
 // ------------------------------------------------------------- native wiring
 const main = text('app/src/ai/evoxa/app/MainActivity.java');
@@ -159,27 +169,30 @@ if (!/AvatarController/.test(main)) problems.push('MainActivity does not create 
 if (!/TtsLipSync/.test(main)) problems.push('MainActivity does not use the TTS lip-sync engine');
 if (!/EvoxaAvatarNative/.test(main)) problems.push('avatar controller is not exposed to JS');
 if (!/EmotionTagParser\.parse/.test(main)) problems.push('native TTS does not strip emotion tags');
+if (!/avatar\.doAction/.test(main)) problems.push('native TTS does not forward action tags');
 for (const f of ['AvatarController.java', 'VrmAvatarView.java', 'TtsLipSync.java', 'EmotionTagParser.java']) {
   const p = 'app/src/ai/evoxa/app/' + f;
   if (!exists(p)) problems.push(p + ' is missing');
   else {
     const s = text(p);
     if (f === 'AvatarController.java' && !/@JavascriptInterface/.test(s)) problems.push(f + ' has no JavascriptInterface');
-    if (f === 'TtsLipSync.java' && !/Visualizer/.test(s)) problems.push(f + ' does not analyse the TTS audio');
+    if (f === 'TtsLipSync.java' && !/synthesizeToFile/.test(s)) problems.push(f + ' does not synthesise the TTS audio for analysis');
     if (f === 'TtsLipSync.java' && !/audioFrame/.test(s)) problems.push(f + ' never sends mouth frames');
+    if (f === 'TtsLipSync.java' && !/short\[\] pcm/.test(s)) problems.push(f + ' does not decode the synthesised PCM');
+    if (f === 'EmotionTagParser.java' && !/ACTION/.test(s)) problems.push(f + ' does not parse action tags');
   }
 }
 
 // --------------------------------------------------------------- build/version
 const manifest = text('app/AndroidManifest.xml');
-if (!/versionCode="19"/.test(manifest) || !/versionName="2.8"/.test(manifest)) {
-  problems.push('manifest is not version 2.8 / code 19');
+if (!/versionCode="20"/.test(manifest) || !/versionName="2.9"/.test(manifest)) {
+  problems.push('manifest is not version 2.9 / code 20');
 }
 const build = text('tools/build.sh');
 if (!/-0 \.vrm -0 \.glb/.test(build)) problems.push('build.sh does not store VRM/GLB assets uncompressed');
 if (!/app\/src\/main\/assets/.test(build)) problems.push('build.sh does not copy app/src/main/assets');
-if (!/--version-code 19/.test(build) || !/--version-name 2\.8/.test(build)) {
-  problems.push('build.sh is not version 2.8 / code 19');
+if (!/--version-code 20/.test(build) || !/--version-name 2\.9/.test(build)) {
+  problems.push('build.sh is not version 2.9 / code 20');
 }
 
 console.log(JSON.stringify({ model: info, problems }, null, 2));

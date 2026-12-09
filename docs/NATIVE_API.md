@@ -168,17 +168,35 @@ EvoxaAvatarAPI.lookAt(x, y)                      // -1..1
 EvoxaAvatarAPI.speak(text)                       // text-timeline fallback
 EvoxaAvatarAPI.stopSpeak()                       // closes the mouth instantly
 EvoxaAvatarAPI.gesture('nod'|'wave'|'listen'|'think'|'point'|'shrug')
+EvoxaAvatarAPI.doAction('dance'|'hug'|'kiss'|'sleep'|'bow'|...)  // procedural clip
+EvoxaAvatarAPI.setAuto(true|false)                // self-directed idle actions
 
 // JS -> Native
 EvoxaAvatarNative.notifyReady()                  // VRM is loaded and rendering
 ```
 
-`TtsLipSync` synthesizes speech to `cacheDir/tts/*.wav`, plays it with an
-`AudioTrack`, and pushes Visualizer waveform/FFT frames through
-`AvatarController.audioFrame`. If synthesis or Visualizer fails within 6.5 s,
-`MainActivity` falls back to `TextToSpeech.speak`; `speak(text)` then drives a
-word-timeline viseme animation. `EmotionTagParser` strips tags before either
-path and supplies `setEmotion`.
+Playback always goes through the normal `TextToSpeech.speak` path, so audio
+focus problems can never silence her. `TtsLipSync` runs a second engine that
+synthesizes the same text to `cacheDir/tts/*.wav`, decodes the PCM and pushes
+envelope frames (~50 Hz) through `AvatarController.audioFrame`. The voice starts
+after at most 0.9 s even if analysis is slower, and lip-sync joins when frames
+arrive. If synthesis fails, `speak(text)` drives the word-timeline fallback.
+`EmotionTagParser` strips both emotion tags and `[ACTION:name]` tags before
+either path, supplies `setEmotion`, and forwards actions to
+`AvatarController.doAction`.
+
+### Actions
+
+`doAction(name, opts)` fades a procedural clip in on top of the base stance,
+`opts.duration` overrides its natural length, and any new action interrupts the
+current one. Names are normalised, so `heart hands`, `heart-hands` and
+`heart_hands` all resolve. Idle behaviour is autonomous by default: a varied
+action every 7–20 s (with an occasional short nap) and small gestures while
+speaking. `setAuto(false)` disables that.
+
+The companion prompt may emit one `[ACTION:name]` tag per reply; `app.js` also
+matches common spoken requests deterministically, so actions work offline and
+without model cooperation.
 
 ## Known gaps (as of this scaffold)
 

@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-09** · release **2.8** (versionCode 19)
+Last updated: **2026-12-09** · release **2.9** (versionCode 20)
 
 ---
 
@@ -15,11 +15,11 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-2.8.apk` (27.2 MB)
-- SHA-256: `0db87669f624e9be6893adc93fa340d89fd69459c95b73772062d653d85a6a24`
+- Release APK: `build/Evoxa-2.9.apk` (27,223,854 bytes)
+- SHA-256: `0d0cfc2071bea8ff1dc666cb73bc3e6fef4cb674fd60325bcf46f2bbcccf61b7`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (2.8)
+## Current release highlights (2.9)
 
 - **The attached model is the companion.** The user's uploaded VRM is stored
   byte-for-byte at `app/src/main/assets/avatar.vrm` (26,781,812 bytes; VRM 0.0,
@@ -28,14 +28,36 @@ requests through free AI providers with an offline rule-based fallback.
   `@pixiv/three-vrm` bundle moved to `app/src/main/assets/vrm_viewer/`;
   `tools/build.sh` merges `app/src/main/assets` over `app/assets` and passes
   `aapt2 -0 .vrm -0 .glb` so the model is Stored, never deflated.
-- **Real audio-driven lip-sync.** `TtsLipSync.java` calls
-  `TextToSpeech.synthesizeToFile`, parses the WAV, plays it through an
-  `AudioTrack`, and reads RMS/spectrum from a `Visualizer` on that session.
-  `AvatarController.audioFrame()` forwards 0..1 values to
-  `EvoxaAvatarAPI.audioFrame`, which blends `aa/ih/ou/ee/oh` with 0.35 attack
-  and 0.20 release. If synthesis, playback or Visualizer fails (or takes
-  >6.5 s), `MainActivity` falls back to `tts.speak` plus the text-timeline
-  visemes. STOP/barge-in calls `voice.stop()` and closes the mouth instantly.
+- **Voice reliability first; audio-true lip-sync second.** Playback always uses
+  the normal `TextToSpeech.speak` path, so an `AudioTrack`/audio-focus conflict
+  can no longer silence her. `TtsLipSync.java` runs a second TTS engine that
+  synthesises the same text to a private WAV; its decoded PCM envelope drives
+  the mouth at 50 fps via `AvatarController.audioFrame()` and
+  `EvoxaAvatarAPI.audioFrame`, blending `aa/ih/ou/ee/oh` with 0.35 attack and
+  0.20 release. If synthesis is slow, `MainActivity` starts the voice after at
+  most 0.9 s and the analyser joins when frames are ready. If synthesis fails,
+  the text-timeline visemes remain. STOP/barge-in calls `voice.stop()` and
+  closes the mouth instantly.
+- **Procedural full-body actions.** `evoxa-vrm.js` now has an `ACTION_ALIASES`
+  / `ACTION_DUR` / `ACTION_EXPR` library and a `doAction(name, opts)` API for
+  dance, wave, hug, kiss, blow_kiss, sleep, wake, sit, stand, jump, spin, bow,
+  clap, stretch, laugh, cry, angry, shy, cover_face, heart_hands, peace, salute,
+  pray, think, look_around, yawn, sneeze, sing, walk, run, point, shrug, lean,
+  hip_sway, fix_hair, nod, shake_head and talk. Clips are additive on the base
+  stance, fade in/out, can be interrupted, and are driven by
+  `EvoxaAvatar.prototype._poseAction`.
+- **Self-directed behaviour.** `AUTO_ACTIONS` plus `_autoAction()` run a varied
+  action every 7–20 s while idle (including a short nap), and small hand
+  gestures punctuate speech. This removes the old fixed nod-on-every-message
+  behaviour.
+- **Action tags and instant commands.** `app/assets/js/emotion.js` and
+  `EmotionTagParser.java` parse stream-safe `[ACTION:name]` tags alongside the
+  emotion tags and strip both from display/TTS. `app.js` triggers actions while
+  streaming and has a deterministic `actionFromCommand()` table so "dance",
+  "go to sleep", "blow me a kiss", "hug me", "salute" and "stop dancing" work
+  instantly and offline. `MainActivity` forwards parsed native action tags to
+  `AvatarController.doAction()`; a 5 s dedupe stops the stream and TTS pass
+  from starting the same performance twice.
 - **Emotion tags, stream-safe.** `app/assets/js/emotion.js` and
   `EmotionTagParser.java` strip `[HAPPY] [THINKING] [SURPRISED] [PLAYFUL]
   [SERIOUS]` from display and TTS while exposing the latest emotion and cue
@@ -557,7 +579,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 19 --version-name 2.8`; bump both
+The script currently hardcodes `--version-code 20 --version-name 2.9`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `EXPORT-README.md`, `SHA256SUMS.txt`
 and this file. Rebuild the source/full-project export zips last.
@@ -575,10 +597,11 @@ node voicetest.cjs    # tap → reply → auto-listen → tap stop → barge-in 
 node stoptest.cjs     # STOP aborts thinking (button + notification + voice barge)
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 node appactiontest.cjs # incognito, Google search, clock alarm/timer, command bar
-node avatarcheck.cjs  # avatar VRM, bones, expressions, assets, app wiring
+node avatarcheck.cjs  # avatar VRM, bones, expressions, actions, assets, app wiring
+node animationtest.cjs # local dance/sleep/kiss/wave/stop commands and clean text
 ```
 
-All nine pass as of 2.8. They mock the native layer, so they cannot catch
+All ten pass as of 2.9. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer`, `AudioRecord`, contacts, alarm or accessibility
 failures. The WhatsApp test mocks `whatsappContacts` / `whatsappSend` /
 `whatsappSchedule`; real contact matching, alarm delivery and lock-screen

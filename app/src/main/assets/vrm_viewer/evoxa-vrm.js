@@ -51,9 +51,84 @@
   var MOUTH = ['aa', 'ih', 'ou', 'ee', 'oh'];
   var FACE = ['happy', 'relaxed', 'angry', 'sad', 'Surprised'];
 
+  // ------------------------------------------------------------------ actions
+  // A small procedural performance library. Every clip is additive on top of
+  // the base stance, so the same rig can dance, sleep, kiss, sit, jump, spin
+  // and react without baked animations.
+  var ACTION_ALIASES = {
+    hi: 'wave', hello: 'wave', greet: 'wave', greeting: 'wave', waving: 'wave',
+    blowkiss: 'blow_kiss', 'blow-kiss': 'blow_kiss', kiss: 'kiss', kissing: 'kiss',
+    hug: 'hug', cuddle: 'hug', embrace: 'hug',
+    sleep: 'sleep', sleeping: 'sleep', go_to_sleep: 'sleep', rest: 'sleep',
+    doze: 'sleep', nap: 'sleep', wake: 'wake', wakeup: 'wake', wake_up: 'wake',
+    awake: 'wake', dance: 'dance', dancing: 'dance', party: 'dance',
+    sit: 'sit', sit_down: 'sit', take_a_seat: 'sit',
+    stand: 'stand', stand_up: 'stand', jump: 'jump', hop: 'jump', leap: 'jump',
+    spin: 'spin', twirl: 'spin', turn_around: 'spin',
+    bow: 'bow', clap: 'clap', applause: 'clap', stretch: 'stretch',
+    laugh: 'laugh', giggle: 'laugh', cry: 'cry', sad: 'cry', sob: 'cry',
+    angry: 'angry', stomp: 'angry', shy: 'shy', cover_face: 'cover_face',
+    hide: 'cover_face', heart: 'heart_hands', heart_hands: 'heart_hands',
+    love: 'heart_hands', peace: 'peace', victory: 'peace', salute: 'salute',
+    pray: 'pray', please: 'pray', think: 'think', thinking: 'think',
+    look_around: 'look_around', look: 'look_around', yawn: 'yawn',
+    sneeze: 'sneeze', sing: 'sing', singing: 'sing', walk: 'walk',
+    walking: 'walk', run: 'run', running: 'run', nod: 'nod',
+    shake_head: 'shake_head', shake: 'shake_head', no: 'shake_head',
+    point: 'point', shrug: 'shrug', lean: 'lean', hip_sway: 'hip_sway',
+    fix_hair: 'fix_hair', hair: 'fix_hair', talk: 'talk', idle: 'idle',
+    stop: 'idle', reset: 'idle'
+  };
+
+  var ACTION_DUR = {
+    wave: 2.2, nod: 1.0, shake_head: 1.4, dance: 8.0, kiss: 2.8,
+    blow_kiss: 3.0, hug: 2.6, wake: 2.4, stand: 1.6, sit: 3.0, jump: 1.4,
+    spin: 1.9, bow: 2.0, clap: 3.0, stretch: 2.8, laugh: 3.0, cry: 3.4,
+    angry: 2.2, shy: 3.0, cover_face: 2.5, heart_hands: 3.0, peace: 2.2,
+    salute: 1.8, pray: 2.5, think: 3.0, look_around: 3.2, yawn: 2.8,
+    sneeze: 1.6, sing: 4.0, walk: 4.0, run: 3.0, point: 2.0, shrug: 2.0,
+    lean: 2.0, hip_sway: 3.0, fix_hair: 2.2, talk: 2.4
+  };
+
+  var ACTION_EXPR = {
+    sleep: { relaxed: 0.30 },
+    kiss: { happy: 0.34, relaxed: 0.12 },
+    blow_kiss: { happy: 0.46, relaxed: 0.14 },
+    laugh: { happy: 0.78, relaxed: 0.18 },
+    cry: { sad: 0.72 },
+    angry: { angry: 0.68 },
+    shy: { happy: 0.48, relaxed: 0.28 },
+    hug: { happy: 0.52, relaxed: 0.14 },
+    heart_hands: { happy: 0.62, relaxed: 0.16 },
+    yawn: { relaxed: 0.24 },
+    sneeze: { Surprised: 0.35 },
+    peace: { happy: 0.52 },
+    salute: { serious: 0.18, happy: 0.24 },
+    pray: { relaxed: 0.26 },
+    sing: { happy: 0.42 },
+    dance: { happy: 0.58 },
+    shy_peak: { happy: 0.7 }
+  };
+
+  var ACTION_BLINK = { sleep: 1.0, kiss: 0.78, blow_kiss: 0.62, sneeze: 1.0, cry: 0.12 };
+
+  var AUTO_ACTIONS = [
+    'look_around', 'look_around', 'stretch', 'stretch', 'fix_hair', 'fix_hair',
+    'hip_sway', 'hip_sway', 'wave', 'wave', 'heart_hands', 'peace', 'clap',
+    'dance', 'blow_kiss', 'laugh', 'shy', 'sing', 'shrug', 'think', 'yawn',
+    'sneeze', 'hug', 'bow'
+  ];
+
+  function normalizeAction(name) {
+    var n = String(name || '').toLowerCase().trim()
+      .replace(/[\s-]+/g, '_').replace(/[^a-z_]/g, '');
+    return ACTION_ALIASES[n] || n;
+  }
+
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function damp(a, b, k, dt) { return lerp(a, b, 1 - Math.exp(-k * dt)); }
+  function smooth(v) { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }
 
   function speechSequence(text) {
     var clean = String(text || '')
@@ -109,6 +184,16 @@
     this._secondBlink = 0;
     this._gesture = '';
     this._gestureAt = 0;
+    this._action = null;
+    this._actionStart = 0;
+    this._actionDur = 0;
+    this._actionIntensity = 1;
+    this._nextAutoAt = 0;
+    this._nextSpeakGestureAt = 0;
+    this._sleeping = false;
+    this._autoEnabled = true;
+    this._baseSceneY = 0;
+    this._baseSceneRotY = Math.PI;
     this._gazeX = 0;
     this._gazeY = 0;
     this._lookTX = 0;
@@ -266,6 +351,9 @@
       this.scene.add(this._look);
       try { vrm.lookAt.target = this._look; } catch (e) { }
     }
+    this._baseSceneY = vrm.scene.position.y;
+    this._baseSceneRotY = vrm.scene.rotation.y;
+    this._nextAutoAt = performance.now() + 10000 + Math.random() * 8000;
     this._nextBlink = performance.now() + 2500 + Math.random() * 3000;
     this.resize();
     this.ready = true;
@@ -310,6 +398,16 @@
     if (x != null) b.rotation.x = x;
     if (y != null) b.rotation.y = y;
     if (z != null) b.rotation.z = z;
+  };
+
+  // Blend the current (already posed) bone toward a target by k. Lets the
+  // procedural action library fade in and out without snapping the rig.
+  EvoxaAvatar.prototype._blend = function (n, x, y, z, k) {
+    var b = this._bone(n);
+    if (!b) return;
+    if (x != null) b.rotation.x = lerp(b.rotation.x, x, k);
+    if (y != null) b.rotation.y = lerp(b.rotation.y, y, k);
+    if (z != null) b.rotation.z = lerp(b.rotation.z, z, k);
   };
 
   // -------------------------------------------------------------------- pose
@@ -393,15 +491,331 @@
     }
   };
 
+  // ------------------------------------------------------- action library
+
+  /**
+   * Procedural full-body performances. These are intentionally additive on
+   * top of the stance so the same rig can dance, sleep, kiss, sit, jump, spin
+   * and react without baked animation files. Every action fades in and out and
+   * can be interrupted by any other action or conversation state.
+   */
+  EvoxaAvatar.prototype._poseAction = function (t) {
+    this._actionEnv = 0;
+    var w = this._action;
+    if (!w) return;
+    var name = w.name;
+    var elapsed = t - this._actionStart;
+    var p = w.hold ? clamp(elapsed / 1.4, 0, 1)
+      : clamp(elapsed / Math.max(0.6, this._actionDur), 0, 1);
+    if (!w.hold && p >= 1) { this._endAction(); return; }
+    var e = w.hold ? smooth(p) : smooth(p / 0.18) * (1 - smooth((p - 0.82) / 0.18));
+    e = clamp(e, 0, 1);
+    var k = e * this._actionIntensity;
+    this._actionEnv = e;
+    if (k <= 0.001) return;
+
+    var baseY = this._baseSceneY || 0;
+    var baseR = this._baseSceneRotY == null ? Math.PI : this._baseSceneRotY;
+    var beat = Math.sin(t * 5.2);
+    var beat2 = Math.sin(t * 5.2 + Math.PI);
+
+    if (name === 'wave') {
+      this._blend('rightUpperArm', 0.05, 0.18, 0.32, k);
+      this._blend('rightLowerArm', 1.35, 1.32, 0, k);
+      this._add('rightLowerArm', 0, Math.sin(t * 10) * 0.24 * k, 0);
+      this._add('rightHand', 0, Math.sin(t * 10 + 0.5) * 0.2 * k, 0);
+      this._add('head', -0.03 * k, 0, -0.05 * k);
+
+    } else if (name === 'nod') {
+      this._add('head', Math.sin(p * Math.PI * 2) * 0.16 * k, 0, 0);
+      this._add('neck', Math.sin(p * Math.PI * 2) * 0.04 * k, 0, 0);
+
+    } else if (name === 'shake_head') {
+      this._add('head', 0, Math.sin(p * Math.PI * 4) * 0.22 * k, 0);
+      this._add('neck', 0, Math.sin(p * Math.PI * 4) * 0.07 * k, 0);
+
+    } else if (name === 'dance') {
+      this._add('hips', 0, beat * 0.22 * k, beat * 0.10 * k);
+      this._add('spine', 0.02 * k, -beat * 0.12 * k, -beat * 0.10 * k);
+      this._add('chest', 0, beat2 * 0.10 * k, beat * 0.06 * k);
+      this._blend('leftUpperArm', -0.30, -0.30, -0.25 + beat * 0.50, k);
+      this._blend('rightUpperArm', -0.30, 0.30, 0.25 + beat * 0.50, k);
+      this._blend('leftLowerArm', 0.40, -0.80, -0.30, k);
+      this._blend('rightLowerArm', 0.40, 0.80, 0.30, k);
+      this._add('head', beat * 0.07 * k, beat * 0.13 * k, beat * 0.05 * k);
+      this._add('leftUpperLeg', beat * 0.10 * k, 0, 0);
+      this._add('rightUpperLeg', beat2 * 0.10 * k, 0, 0);
+      if (this.vrm) {
+        this.vrm.scene.position.y = baseY + Math.abs(beat) * 0.02 * k;
+        this.vrm.scene.rotation.y = baseR + beat * 0.04 * k;
+      }
+
+    } else if (name === 'sleep') {
+      this._blend('spine', -0.20, 0, 0.02, k);
+      this._blend('chest', -0.12, 0, 0.01, k);
+      this._blend('neck', -0.14, 0, 0.03, k);
+      this._blend('head', -0.34, 0.10, 0.10, k);
+      this._blend('leftUpperArm', 0.10, 0.20, 1.05, k);
+      this._blend('rightUpperArm', 0.10, -0.20, -1.05, k);
+      this._blend('leftLowerArm', -0.20, 0.20, 0.20, k);
+      this._blend('rightLowerArm', -0.20, -0.20, -0.20, k);
+      this._add('spine', Math.sin(t * 0.85) * 0.010 * k, 0, 0);
+      if (this.vrm) this.vrm.scene.position.y = baseY - 0.02 * k;
+
+    } else if (name === 'wake') {
+      var wk = k * Math.sin(clamp(p / 0.85, 0, 1) * Math.PI);
+      this._blend('leftUpperArm', -0.15, 0, -0.55, wk);
+      this._blend('rightUpperArm', -0.15, 0, 0.55, wk);
+      this._blend('leftLowerArm', 0, 0, 0, wk);
+      this._blend('rightLowerArm', 0, 0, 0, wk);
+      this._blend('spine', 0.08, 0, 0, wk);
+      this._blend('head', 0.18, 0, 0, wk);
+
+    } else if (name === 'kiss') {
+      this._blend('spine', 0.14, 0, 0, k);
+      this._blend('chest', 0.08, 0, 0, k);
+      this._blend('neck', 0.08, 0, 0, k);
+      this._blend('head', 0.10, 0.10, 0.22, k);
+      this._blend('rightUpperArm', -0.25, 0.50, -0.75, k);
+      this._blend('rightLowerArm', 0.60, 0.40, -0.20, k);
+      this._add('head', Math.sin(t * 2.4) * 0.008 * k, 0, 0);
+
+    } else if (name === 'blow_kiss') {
+      var reach = smooth(clamp((p - 0.22) / 0.28, 0, 1)) *
+        (1 - smooth(clamp((p - 0.70) / 0.30, 0, 1)));
+      this._blend('rightUpperArm', -0.40, 1.00, 0.10, k);
+      this._blend('rightLowerArm', 0.20, 1.60, 0.40, k);
+      this._blend('rightHand', 0.20, 0, 0, k);
+      this._add('rightUpperArm', -0.25 * reach * k, 0, 0.15 * reach * k);
+      this._add('rightLowerArm', -0.20 * reach * k, 0, 0);
+      this._blend('head', 0.02, 0.08, 0.12, k);
+
+    } else if (name === 'hug') {
+      this._blend('leftUpperArm', -0.60, -0.75, 0.90, k);
+      this._blend('rightUpperArm', -0.60, 0.75, -0.90, k);
+      this._blend('leftLowerArm', 0.20, -1.00, -0.30, k);
+      this._blend('rightLowerArm', 0.20, 1.00, 0.30, k);
+      this._blend('spine', 0.06, 0, 0, k);
+      this._blend('head', 0.02, 0, 0.05, k);
+
+    } else if (name === 'sit') {
+      this._blend('leftUpperLeg', -1.25, 0, 0, k);
+      this._blend('rightUpperLeg', -1.25, 0, 0, k);
+      this._blend('leftLowerLeg', 1.45, 0, 0, k);
+      this._blend('rightLowerLeg', 1.45, 0, 0, k);
+      this._blend('spine', -0.05, 0, 0, k);
+      if (this.vrm) this.vrm.scene.position.y = baseY - 0.10 * k;
+
+    } else if (name === 'stand') {
+      if (this.vrm) this.vrm.scene.position.y = baseY;
+
+    } else if (name === 'jump') {
+      var lift = Math.sin(clamp(p, 0, 1) * Math.PI);
+      if (this.vrm) this.vrm.scene.position.y = baseY + lift * 0.12;
+      this._blend('leftUpperArm', -0.25, 0, 0.35, k * lift);
+      this._blend('rightUpperArm', -0.25, 0, -0.35, k * lift);
+      this._blend('leftUpperLeg', -0.45, 0, 0, k * lift);
+      this._blend('rightUpperLeg', -0.45, 0, 0, k * lift);
+      this._blend('leftLowerLeg', 0.75, 0, 0, k * lift);
+      this._blend('rightLowerLeg', 0.75, 0, 0, k * lift);
+
+    } else if (name === 'spin') {
+      if (this.vrm) this.vrm.scene.rotation.y = baseR + smooth(p) * Math.PI * 2;
+      this._blend('leftUpperArm', 0.05, 0, 0.5, k);
+      this._blend('rightUpperArm', 0.05, 0, -0.5, k);
+      this._blend('head', 0, 0, 0.05 * k);
+
+    } else if (name === 'bow') {
+      this._blend('spine', -0.50, 0, 0, k);
+      this._blend('chest', -0.20, 0, 0, k);
+      this._blend('head', -0.22, 0, 0, k);
+      this._blend('leftUpperArm', 0.10, -0.30, 0.95, k);
+      this._blend('rightUpperArm', 0.10, 0.30, -0.95, k);
+
+    } else if (name === 'clap') {
+      this._blend('leftUpperArm', -0.30, -1.00, 0.50, k);
+      this._blend('rightUpperArm', -0.30, 1.00, -0.50, k);
+      this._blend('leftLowerArm', 0, -1.60, -0.50, k);
+      this._blend('rightLowerArm', 0, 1.60, 0.50, k);
+      var clap = Math.abs(Math.sin(t * 9));
+      this._add('leftHand', 0, 0, clap * 0.12 * k);
+      this._add('rightHand', 0, 0, -clap * 0.12 * k);
+      this._add('head', -0.02 * k, 0, 0);
+
+    } else if (name === 'stretch') {
+      var stk = k * Math.sin(clamp(p / 0.85, 0, 1) * Math.PI);
+      this._blend('leftUpperArm', 0.05, 0, -0.95, stk);
+      this._blend('rightUpperArm', 0.05, 0, 0.95, stk);
+      this._blend('leftLowerArm', 0, 0, 0, stk);
+      this._blend('rightLowerArm', 0, 0, 0, stk);
+      this._blend('spine', 0.05, 0, 0, stk);
+      this._blend('head', 0.15, 0, 0, stk);
+
+    } else if (name === 'laugh') {
+      this._add('spine', 0.10 * k + Math.sin(t * 9) * 0.03 * k, 0, 0);
+      this._add('chest', Math.sin(t * 9) * 0.05 * k, 0, 0);
+      this._add('head', 0.16 * k + Math.sin(t * 9) * 0.06 * k, 0, Math.sin(t * 4.5) * 0.04 * k);
+      this._blend('leftUpperArm', 0.10, -0.20, 0.55, k);
+      this._blend('rightUpperArm', 0.10, 0.20, -0.55, k);
+
+    } else if (name === 'cry') {
+      this._blend('head', -0.24, 0, 0.05, k);
+      this._blend('spine', -0.10, 0, 0, k);
+      this._blend('leftUpperArm', -0.30, -1.00, 0.20, k);
+      this._blend('rightUpperArm', -0.30, 1.00, -0.20, k);
+      this._blend('leftLowerArm', 0, -1.80, -0.40, k);
+      this._blend('rightLowerArm', 0, 1.80, 0.40, k);
+      this._add('chest', Math.sin(t * 7) * 0.02 * k, 0, 0);
+
+    } else if (name === 'angry') {
+      this._blend('leftUpperArm', -0.20, -1.20, 0.70, k);
+      this._blend('rightUpperArm', -0.20, 1.20, -0.70, k);
+      this._blend('leftLowerArm', 0, -1.80, -0.70, k);
+      this._blend('rightLowerArm', 0, 1.80, 0.70, k);
+      this._add('head', -0.10 * k, 0, 0);
+      this._add('spine', -0.06 * k, 0, 0);
+      if (this.vrm) this.vrm.scene.position.y = baseY + Math.max(0, Math.sin(p * Math.PI * 6)) * 0.015 * k;
+
+    } else if (name === 'shy') {
+      this._blend('rightUpperArm', -0.40, 1.00, 0.10, k);
+      this._blend('rightLowerArm', 0.40, 1.60, 0.30, k);
+      this._blend('rightHand', 0.15, 0, 0.10, k);
+      this._blend('leftUpperArm', 0.12, 0, 1.05, k);
+      this._blend('leftLowerArm', -0.30, 0, 0.20, k);
+      this._add('head', 0.03 * k, -0.06 * k, 0.18 * k);
+
+    } else if (name === 'cover_face') {
+      this._blend('rightUpperArm', -0.20, 1.00, 0.10, k);
+      this._blend('rightLowerArm', 0.80, 1.60, 0.30, k);
+      this._blend('rightHand', 0.20, 0, 0.15, k);
+      this._blend('leftUpperArm', 0.12, 0, 1.02, k);
+      this._blend('leftLowerArm', -0.20, 0, 0.20, k);
+      this._add('head', -0.04 * k, 0.10 * k, -0.06 * k);
+
+    } else if (name === 'heart_hands') {
+      this._blend('leftUpperArm', -0.30, -1.00, 0.50, k);
+      this._blend('rightUpperArm', -0.30, 1.00, -0.50, k);
+      this._blend('leftLowerArm', 0, -1.60, -0.50, k);
+      this._blend('rightLowerArm', 0, 1.60, 0.50, k);
+      this._add('head', -0.04 * k, 0, 0.06 * k);
+
+    } else if (name === 'peace') {
+      this._blend('rightUpperArm', -0.40, 1.00, 0.10, k);
+      this._blend('rightLowerArm', 0.40, 1.60, 0.30, k);
+      this._add('head', 0, 0, -0.12 * k);
+
+    } else if (name === 'salute') {
+      this._blend('rightUpperArm', -0.20, 1.00, 0.10, k);
+      this._blend('rightLowerArm', 0.80, 1.60, 0.30, k);
+      this._blend('rightHand', 0.15, 0, 0, k);
+      this._add('head', -0.02 * k, 0, 0);
+
+    } else if (name === 'pray') {
+      this._blend('leftUpperArm', -0.30, -1.00, 0.50, k);
+      this._blend('rightUpperArm', -0.30, 1.00, -0.50, k);
+      this._blend('leftLowerArm', 0, -1.60, -0.50, k);
+      this._blend('rightLowerArm', 0, 1.60, 0.50, k);
+      this._blend('head', -0.12, 0, 0, k);
+
+    } else if (name === 'think') {
+      this._blend('rightUpperArm', -0.30, 1.00, -0.50, k);
+      this._blend('rightLowerArm', 0, 1.60, 0.50, k);
+      this._blend('rightHand', 0.10, 0, 0.12, k);
+      this._add('head', 0.06 * k, 0.10 * k, -0.07 * k);
+
+    } else if (name === 'look_around') {
+      this._add('head', 0, Math.sin(p * Math.PI * 2) * 0.35 * k, 0);
+      this._add('neck', 0, Math.sin(p * Math.PI * 2) * 0.12 * k, 0);
+
+    } else if (name === 'yawn') {
+      var yk = k * Math.sin(clamp(p / 0.80, 0, 1) * Math.PI);
+      this._blend('rightUpperArm', -0.40, 1.00, 0.10, yk);
+      this._blend('rightLowerArm', 0.40, 1.60, 0.30, yk);
+      this._blend('rightHand', 0.30, 0, 0, yk);
+      this._blend('head', 0.20, 0, 0, yk);
+
+    } else if (name === 'sneeze') {
+      var sk = k * Math.sin(clamp(p, 0, 1) * Math.PI);
+      this._blend('head', Math.sin(p * Math.PI * 2) * 0.30, 0, 0, k);
+      this._add('spine', Math.max(0, Math.sin(p * Math.PI * 2)) * 0.10 * k, 0, 0);
+      this._blend('rightUpperArm', -0.40, 1.00, 0.10, sk);
+      this._blend('rightLowerArm', 0.40, 1.60, 0.30, sk);
+
+    } else if (name === 'sing') {
+      this._blend('leftUpperArm', -0.10, -0.20, 0.55, k);
+      this._blend('rightUpperArm', -0.10, 0.20, -0.55, k);
+      this._blend('leftLowerArm', 0.55, -0.20, 0.40, k);
+      this._blend('rightLowerArm', 0.55, 0.20, -0.40, k);
+      this._add('head', 0.06 * k, Math.sin(t * 1.2) * 0.08 * k, Math.sin(t * 1.7) * 0.05 * k);
+      this._add('chest', 0, Math.sin(t * 1.5) * 0.04 * k, 0);
+
+    } else if (name === 'walk' || name === 'run') {
+      var speed = name === 'run' ? 7.0 : 4.0;
+      var amp = name === 'run' ? 1.6 : 1.0;
+      var step = Math.sin(t * speed);
+      this._add('leftUpperLeg', step * 0.35 * amp * k, 0, 0);
+      this._add('rightUpperLeg', -step * 0.35 * amp * k, 0, 0);
+      this._add('leftLowerLeg', Math.max(0, -step) * 0.40 * amp * k, 0, 0);
+      this._add('rightLowerLeg', Math.max(0, step) * 0.40 * amp * k, 0, 0);
+      this._add('leftUpperArm', -step * 0.25 * amp * k, 0, 0);
+      this._add('rightUpperArm', step * 0.25 * amp * k, 0, 0);
+      if (this.vrm) this.vrm.scene.position.y = baseY + Math.abs(Math.sin(t * speed)) * 0.015 * amp * k;
+
+    } else if (name === 'point') {
+      this._blend('rightUpperArm', -0.55, 0.35, -1.05, k);
+      this._blend('rightLowerArm', -1.05, 0.30, -0.15, k);
+      this._add('head', 0, 0, -0.06 * k);
+
+    } else if (name === 'shrug') {
+      this._blend('leftUpperArm', 0.20, 0, 0.85, k);
+      this._blend('rightUpperArm', 0.20, 0, -0.85, k);
+      this._blend('leftLowerArm', -0.90, 0, 0.50, k);
+      this._blend('rightLowerArm', -0.90, 0, -0.50, k);
+      this._add('head', 0, 0, 0.06 * k);
+
+    } else if (name === 'lean') {
+      this._add('hips', 0, 0, 0.12 * k);
+      this._add('spine', 0, 0, 0.10 * k);
+      this._add('chest', 0, 0, 0.05 * k);
+      this._add('head', 0, 0, -0.14 * k);
+
+    } else if (name === 'hip_sway') {
+      this._add('hips', 0, Math.sin(t * 2.2) * 0.16 * k, Math.sin(t * 2.2) * 0.10 * k);
+      this._add('chest', 0, -Math.sin(t * 2.2) * 0.08 * k, 0);
+      this._add('head', 0, Math.sin(t * 1.1) * 0.05 * k, 0);
+
+    } else if (name === 'fix_hair') {
+      this._blend('rightUpperArm', -0.20, 1.00, 0.10, k);
+      this._blend('rightLowerArm', 0.80, 1.70, 0.30, k);
+      this._blend('rightHand', 0.25, 0, 0, k);
+      this._add('rightHand', 0, Math.sin(t * 4) * 0.12 * k, 0);
+      this._add('head', 0, 0, -0.05 * k);
+
+    } else if (name === 'talk') {
+      this._add('rightUpperArm', 0, 0, 0.18 * k);
+      this._add('rightLowerArm', 0.45 * k, 0.30 * k, 0);
+      this._add('leftUpperArm', 0, 0, -0.08 * k);
+      this._add('head', 0, Math.sin(t * 1.7) * 0.03 * k, 0);
+    }
+  };
+
   // ------------------------------------------------------------------ public
 
   EvoxaAvatar.prototype.setState = function (state) {
     if (!state) return;
-    this.state = String(state).toLowerCase();
+    var s = String(state).toLowerCase();
+    if ((s === 'listening' || s === 'thinking') && this._sleeping) {
+      this._sleeping = false;
+      this.doAction('wake', { duration: 2.2 });
+    }
+    this.state = s;
     if (this.state !== 'speaking') {
       this._speaking = false;
       this._audioDriven = false;
+    } else {
+      this._nextSpeakGestureAt = performance.now() + 2500 + Math.random() * 2500;
     }
+    if (this.state === 'idle') this._nextAutoAt = performance.now() + 8000 + Math.random() * 7000;
   };
 
   EvoxaAvatar.prototype.setEmotion = function (name) {
@@ -437,7 +851,10 @@
     this._lastAudioAt = performance.now();
     this._audioDriven = true;
     this._speaking = true;
-    if (this.state !== 'speaking') this.state = 'speaking';
+    if (this.state !== 'speaking') {
+      this.state = 'speaking';
+      this._nextSpeakGestureAt = performance.now() + 2600 + Math.random() * 2600;
+    }
     this._a.rms = clamp(Number(rms) || 0, 0, 1);
     this._a.low = clamp(Number(low) || 0, 0, 1);
     this._a.mid = clamp(Number(mid) || 0, 0, 1);
@@ -451,6 +868,7 @@
     this._audioDriven = false;
     this._speaking = true;
     this.state = 'speaking';
+    this._nextSpeakGestureAt = performance.now() + 2600 + Math.random() * 2600;
   };
 
   EvoxaAvatar.prototype.stopSpeak = function () {
@@ -473,6 +891,69 @@
     this._gestureAt = this._t;
     this._gestureDur = name === 'wave' ? 2.0 : (name === 'nod' ? 0.8 : 1.4);
   };
+
+  /**
+   * Perform a full-body action. Names accept spaces/hyphens and common
+   * synonyms ("blow kiss", "go to sleep"). Options: duration seconds,
+   * intensity 0..1. The action is procedural, so it can be interrupted by any
+   * other action or by a new conversation state.
+   */
+  EvoxaAvatar.prototype.doAction = function (name, opts) {
+    opts = opts || {};
+    var n = normalizeAction(name);
+    if (!n) return false;
+    if (n === 'idle' || n === 'stop' || n === 'reset') {
+      this._endAction();
+      return true;
+    }
+    if (n === 'wake') this._sleeping = false;
+    var dur = Number(opts.duration);
+    if (!(dur > 0)) dur = ACTION_DUR[n] || 2.4;
+    var hold = n === 'sleep' && !(Number(opts.duration) > 0);
+    if (hold) dur = 0;
+    this._sleeping = hold;
+    if (this.vrm) {
+      this.vrm.scene.position.y = this._baseSceneY || 0;
+      this.vrm.scene.rotation.y = this._baseSceneRotY == null ? Math.PI : this._baseSceneRotY;
+    }
+    this._action = { name: n, hold: hold };
+    this._actionStart = this._t;
+    this._actionDur = dur;
+    this._actionIntensity = clamp(Number(opts.intensity) || 1, 0.2, 1.5);
+    this._gesture = '';
+    this._nextAutoAt = this._t + (hold ? 20 : dur + 5 + Math.random() * 5);
+    if (this._baseSceneY == null) this._baseSceneY = 0;
+    if (this._baseSceneRotY == null) this._baseSceneRotY = Math.PI;
+    return true;
+  };
+
+  EvoxaAvatar.prototype.setAuto = function (on) {
+    this._autoEnabled = on !== false;
+    if (this._autoEnabled) this._nextAutoAt = this._t + 8 + Math.random() * 8;
+  };
+
+  EvoxaAvatar.prototype._endAction = function () {    this._action = null;
+    this._sleeping = false;
+    this._actionDur = 0;
+    if (this.vrm) {
+      this.vrm.scene.position.y = this._baseSceneY || 0;
+      this.vrm.scene.rotation.y = this._baseSceneRotY == null ? Math.PI : this._baseSceneRotY;
+    }
+    this._nextAutoAt = this._t + 7 + Math.random() * 6;
+  };
+
+  EvoxaAvatar.prototype._autoAction = function () {
+    if (Math.random() < 0.12) {
+      // An occasional short nap. Any conversation state wakes her instantly.
+      this.doAction('sleep', { duration: 12 + Math.random() * 10, intensity: 0.9 });
+      this._nextAutoAt = this._t + 24 + Math.random() * 12;
+      return;
+    }
+    var a = AUTO_ACTIONS[Math.floor(Math.random() * AUTO_ACTIONS.length)] || 'look_around';
+    this.doAction(a, { intensity: 0.65 + Math.random() * 0.3 });
+    this._nextAutoAt = this._t + (ACTION_DUR[a] || 2.5) + 7 + Math.random() * 9;
+  };
+
 
   EvoxaAvatar.prototype.resize = function () {
     if (!this.renderer || !this.camera) return;
@@ -533,11 +1014,27 @@
     var mf = this.vrm.expressionManager;
     var now = performance.now();
 
+    // Self-directed behaviour: when nothing else is happening she stretches,
+    // looks around, dances, fixes her hair, or takes a short nap. During
+    // speech she also punctuates sentences with small hand gestures.
+    if (this.ready && !this._action) {
+      if (this._autoEnabled && !this._sleeping && (st === 'idle' || st === 'offline') &&
+          now > this._nextAutoAt) {
+        this._autoAction();
+      } else if (st === 'speaking' && now > this._nextSpeakGestureAt) {
+        var pool = ['talk', 'nod', 'point', 'shrug', 'heart_hands', 'peace'];
+        this.doAction(pool[Math.floor(Math.random() * pool.length)],
+          { duration: 2.2, intensity: 0.42 });
+        this._nextSpeakGestureAt = now + 4200 + Math.random() * 4200;
+      }
+    }
+
     this._rest();
     this._baseStance();
     this._poseState(st, t);
     this._poseEmotion(em, t);
     this._poseIdle(st, t);
+    this._poseAction(t);
 
     if (this._gesture) {
       var gp = (t - this._gestureAt) / (this._gestureDur || 1.2);
@@ -597,6 +1094,14 @@
       if (st === 'speaking') weights.happy = Math.max(weights.happy || 0, 0.18);
       if (st === 'thinking' || st === 'responding') weights.angry = Math.max(weights.angry || 0, 0.07);
     }
+    // Performance expressions (sleepy, gushing, crying, angry, shy…) blend on
+    // top of the conversational emotion while an action is playing.
+    if (this._action && this._actionEnv > 0) {
+      var ap = ACTION_EXPR[this._action.name];
+      if (ap) {
+        for (var ak in ap) weights[ak] = Math.max(weights[ak] || 0, ap[ak] * this._actionEnv);
+      }
+    }
     // Amplitude-coupled micro-expression: cheeks lift slightly on stressed
     // syllables, and the whole face reacts to a loud/emphatic phrase.
     if (open > 0.2) {
@@ -622,6 +1127,10 @@
     }
     var bt = this._blinkStart >= 0 ? (now - this._blinkStart) / 130 : 2;
     var blink = bt < 1 ? (bt < 0.45 ? bt / 0.45 : (1 - bt) / 0.55) : 0;
+    if (this._action && this._actionEnv > 0) {
+      var holdBlink = (ACTION_BLINK[this._action.name] || 0) * this._actionEnv;
+      if (holdBlink > blink) blink = holdBlink;
+    }
     mf.setValue('blink', clamp(blink, 0, 1));
 
     // -------------------------------------------------------------- gaze

@@ -43,8 +43,8 @@ aapt2 link -o "$BUILD/base.apk" \
   --java "$BUILD/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 19 \
-  --version-name 2.8 \
+  --version-code 20 \
+  --version-name 2.9 \
   -0 .vrm -0 .glb \
   --auto-add-overlay
 

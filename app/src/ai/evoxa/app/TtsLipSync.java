@@ -1,14 +1,12 @@
 package ai.evoxa.app;
 
 import android.content.Context;
-import android.media.AudioAttributes;
-import android.media.AudioFormat;
-import android.media.AudioTrack;
-import android.media.audiofx.Visualizer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.util.Log;
 
 import java.io.File;
@@ -16,289 +14,256 @@ import java.io.FileInputStream;
 import java.io.IOException;
 
 /**
- * Low-latency TTS playback + mouth analysis.
+ * Real-audio mouth analyser for the 3D companion.
  *
- * <p>Android's TextToSpeech has no public audio-session handle, so the voice is
- * synthesized to a local WAV, played through an AudioTrack we own, and
- * analysed with Visualizer on that track's session. That gives the avatar a
- * waveform and spectrum locked to the speaker output instead of a guessed
- * text timeline. If Visualizer or synthesis is unavailable, the class falls
- * back to a PCM envelope computed from the same WAV.</p>
+ * <p>The Android TTS engine cannot expose the audio it is speaking, and
+ * playing synthesised speech through our own AudioTrack proved unreliable on
+ * several phones (no audio focus, vendor routing quirks). Voice reliability
+ * comes first, so playback always uses the normal {@link TextToSpeech#speak}
+ * path. In parallel we synthesise the same text to a private WAV with a
+ * second engine instance, decode the PCM, and stream its envelope to the VRM
+ * at 50 fps once the real utterance starts. That keeps the mouth tied to the
+ * actual speech audio without ever putting the voice at risk.</p>
+ *
+ * <p>If synthesis fails or the analyser engine is unavailable, no frames are
+ * produced and the renderer falls back to its text-timeline visemes.</p>
  */
 public final class TtsLipSync {
     private static final String TAG = "Evoxa";
+    private static final int FRAME_MS = 20;
     public static final String SYNTH_PREFIX = "evoxa-synth-";
 
-    public interface Listener {
-        void onStart();
-        void onDone();
-        void onError(String message);
+    public interface Ready {
+        /** Called on the main thread when synthesis finishes or fails. */
+        void onReady(boolean framesReady);
     }
 
     private final Context context;
-    private final TextToSpeech tts;
     private final AvatarController avatar;
-    private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    private volatile boolean stopped = true;
-    private volatile String currentId = "";
-    private AudioTrack track;
-    private Visualizer visualizer;
-    private Thread monitor;
-    private Wav wav;
+    private TextToSpeech engine;
+    private boolean engineReady = false;
+    private float rate = 0.98f;
+    private float pitch = 0.95f;
+    private String voiceName = "";
+
+    private volatile String activeId = "";
+    private volatile String speakingId = "";
+    private long speechStartAt = 0L;
+
+    private String synthId = "";
+    private File pendingFile;
+    private Ready pendingReady;
+
     private float[] framesRms;
     private float[] framesLow;
     private float[] framesMid;
     private float[] framesHigh;
 
-    public TtsLipSync(Context context, TextToSpeech tts, AvatarController avatar, Listener listener) {
-        this.context = context;
-        this.tts = tts;
+    private Runnable scheduler;
+    private int generation = 0;
+
+    public TtsLipSync(Context context, AvatarController avatar) {
+        this.context = context.getApplicationContext();
         this.avatar = avatar;
-        this.listener = listener;
+        try {
+            engine = new TextToSpeech(this.context, status -> {
+                if (status == TextToSpeech.SUCCESS) {
+                    engineReady = true;
+                    applyConfig();
+                }
+            });
+            engine.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                @Override public void onStart(String id) { }
+                @Override public void onDone(String id) { onSynthDone(id); }
+                @Override public void onError(String id) { onSynthError(id); }
+                @Override public void onStop(String id, boolean interrupted) { onSynthError(id); }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "analyser TTS unavailable: " + e.getMessage());
+            engine = null;
+        }
     }
 
-    /** True when this utterance id belongs to the synth path. */
-    public static boolean isSynthId(String id) {
-        return id != null && id.startsWith(SYNTH_PREFIX);
+    public void configure(float rate, float pitch, String voiceName) {
+        this.rate = rate;
+        this.pitch = pitch;
+        this.voiceName = voiceName == null ? "" : voiceName;
+        if (engineReady) applyConfig();
     }
 
-    public boolean isPlaying() {
-        return !stopped;
+    private void applyConfig() {
+        if (engine == null) return;
+        try {
+            engine.setSpeechRate(rate);
+            engine.setPitch(pitch);
+            if (!voiceName.isEmpty()) {
+                for (Voice v : engine.getVoices()) {
+                    if (v.getName().equals(voiceName)) { engine.setVoice(v); break; }
+                }
+            }
+        } catch (Exception ignored) { }
     }
 
     /**
-     * Synthesize {@code text} to a private WAV and return true if the request
-     * was accepted. Playback starts in {@link #onSynthDone(String)}.
+     * Start synthesising {@code text} for analysis. Returns true when the
+     * request was accepted; {@code ready} will then be called exactly once.
+     * Returns false when the caller should start speaking immediately.
      */
-    public boolean speak(String text, Bundle params, String utteranceId) {
-        if (tts == null || text == null || text.isEmpty()) return false;
+    public boolean prepare(String text, Bundle params, String utteranceId, Ready ready) {
         stop();
+        if (engine == null || !engineReady || text == null || text.isEmpty()) {
+            if (ready != null) ready.onReady(false);
+            return false;
+        }
         try {
             File dir = new File(context.getCacheDir(), "tts");
-            if (!dir.exists() && !dir.mkdirs()) return false;
-            File out = new File(dir, "speech-" + Math.abs(utteranceId.hashCode()) + ".wav");
-            if (out.exists() && !out.delete()) return false;
-            currentId = SYNTH_PREFIX + utteranceId;
-            stopped = false;
-            int rc = tts.synthesizeToFile(text, params, out, currentId);
-            if (rc != TextToSpeech.SUCCESS) {
-                stopped = true;
-                currentId = "";
+            if (!dir.exists() && !dir.mkdirs()) {
+                if (ready != null) ready.onReady(false);
                 return false;
             }
+            File out = new File(dir, "analyse-" + Math.abs(utteranceId.hashCode()) + ".wav");
+            if (out.exists() && !out.delete()) {
+                if (ready != null) ready.onReady(false);
+                return false;
+            }
+            activeId = utteranceId;
+            synthId = SYNTH_PREFIX + utteranceId;
             pendingFile = out;
+            pendingReady = ready;
+            framesRms = framesLow = framesMid = framesHigh = null;
+            generation++;
+            int rc = engine.synthesizeToFile(text, params, out, synthId);
+            if (rc != TextToSpeech.SUCCESS) {
+                clearPending();
+                if (ready != null) ready.onReady(false);
+                return false;
+            }
             return true;
         } catch (Exception e) {
-            stopped = true;
-            currentId = "";
+            clearPending();
+            if (ready != null) ready.onReady(false);
             return false;
         }
     }
 
-    private volatile File pendingFile;
-
-    /** Called by the TextToSpeech progress listener when synthesis finishes. */
-    public void onSynthDone(String id) {
-        if (id == null || !id.equals(currentId)) return;
-        final File file = pendingFile;
-        pendingFile = null;
-        if (file == null || !file.exists()) {
-            stopped = true;
-            currentId = "";
-            listener.onError("synthesis produced no audio");
-            return;
-        }
-        main.post(new Runnable() {
-            @Override public void run() { play(file); }
-        });
+    /** Called from the real TTS progress listener when speech begins. */
+    public void speechStarted(String utteranceId) {
+        if (utteranceId == null || !utteranceId.equals(activeId)) return;
+        speakingId = utteranceId;
+        speechStartAt = SystemClock.elapsedRealtime();
+        if (framesRms != null) startScheduler(0L);
     }
 
-    public void onSynthError(String id) {
-        if (id == null || !id.equals(currentId)) return;
-        stopped = true;
-        currentId = "";
-        pendingFile = null;
-        listener.onError("synthesis failed");
+    /** Called when the real TTS finishes, errors or is stopped. */
+    public void speechEnded() {
+        speakingId = "";
+        speechStartAt = 0L;
+        stopScheduler();
+        if (avatar != null) avatar.audioFrame(0f, 0f, 0f, 0f);
     }
 
-    private void play(File file) {
-        if (stopped) { delete(file); return; }
-        Wav w = Wav.read(file);
-        delete(file);
-        if (w == null || w.pcm == null || w.pcm.length == 0) {
-            stopped = true;
-            currentId = "";
-            listener.onError("unreadable speech audio");
-            return;
-        }
-        wav = w;
-        analyse(w);
-        try {
-            int min = AudioTrack.getMinBufferSize(w.sampleRate,
-                    AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            int bytes = w.pcm.length * 2;
-            AudioTrack t = new AudioTrack.Builder()
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build())
-                    .setAudioFormat(new AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(w.sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build())
-                    .setBufferSizeInBytes(Math.max(min, bytes))
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build();
-            if (t.getState() != AudioTrack.STATE_INITIALIZED) {
-                t.release();
-                throw new IllegalStateException("AudioTrack not initialised");
-            }
-            t.write(w.pcm, 0, w.pcm.length);
-            track = t;
-            t.play();
-            stopped = false;
-            listener.onStart();
-            startVisualizer(t);
-            startMonitor(t, w);
-        } catch (Exception e) {
-            Log.w(TAG, "tts playback failed: " + e.getMessage());
-            cleanup();
-            stopped = true;
-            currentId = "";
-            listener.onError("playback failed");
-        }
-    }
-
-    private void startVisualizer(AudioTrack t) {
-        try {
-            Visualizer v = new Visualizer(t.getAudioSessionId());
-            int[] range = Visualizer.getCaptureSizeRange();
-            int size = range[1];
-            int rc = v.setCaptureSize(size);
-            if (rc != Visualizer.SUCCESS) { v.release(); return; }
-            final int sampleRate = wav.sampleRate;
-            final int bins = size / 2;
-            v.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
-                private volatile float low, mid, high;
-
-                @Override public void onWaveFormDataCapture(Visualizer visualizer, byte[] waveform, int samplingRate) {
-                    if (stopped) return;
-                    double sum = 0;
-                    for (byte b : waveform) {
-                        double s = (b & 0xff) - 128.0;
-                        sum += s * s;
-                    }
-                    float rms = (float) Math.min(1.0, Math.sqrt(sum / Math.max(1, waveform.length)) / 90.0);
-                    avatar.audioFrame(rms, low, mid, high);
-                }
-
-                @Override public void onFftDataCapture(Visualizer visualizer, byte[] fft, int samplingRate) {
-                    if (stopped) return;
-                    float lo = 0, mi = 0, hi = 0;
-                    double binHz = (double) sampleRate / (bins * 2);
-                    for (int i = 2; i < fft.length - 1; i += 2) {
-                        double re = (fft[i] & 0xff) - 128.0;
-                        double im = (fft[i + 1] & 0xff) - 128.0;
-                        double mag = Math.sqrt(re * re + im * im);
-                        double hz = (i / 2) * binHz;
-                        if (hz < 500) lo += mag;
-                        else if (hz < 1600) mi += mag;
-                        else if (hz < 4000) hi += mag;
-                    }
-                    double total = lo + mi + hi + 1.0;
-                    low = (float) (lo / total);
-                    mid = (float) (mi / total);
-                    high = (float) (hi / total);
-                }
-            }, Visualizer.getMaxCaptureRate(), true, true);
-            if (v.setEnabled(true) == Visualizer.SUCCESS) {
-                visualizer = v;
-            } else {
-                v.release();
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "visualizer unavailable: " + e.getMessage());
-            if (visualizer != null) { visualizer.release(); visualizer = null; }
-        }
-    }
-
-    private void startMonitor(final AudioTrack t, final Wav w) {
-        final long totalFrames = w.pcm.length;
-        monitor = new Thread(new Runnable() {
-            @Override public void run() {
-                int lastFrame = -1;
-                try {
-                    while (!stopped) {
-                        if (t.getPlayState() != AudioTrack.PLAYSTATE_PLAYING &&
-                                t.getPlaybackHeadPosition() >= totalFrames) break;
-                        int head = t.getPlaybackHeadPosition();
-                        if (visualizer == null && head != lastFrame) {
-                            lastFrame = head;
-                            int idx = (int) (head / (w.sampleRate / 50.0));
-                            if (idx >= 0 && idx < framesRms.length) {
-                                avatar.audioFrame(framesRms[idx], framesLow[idx],
-                                        framesMid[idx], framesHigh[idx]);
-                            }
-                        }
-                        Thread.sleep(20);
-                    }
-                } catch (InterruptedException ignored) {
-                } catch (Exception ignored) {
-                }
-                if (stopped) return;
-                main.post(new Runnable() {
-                    @Override public void run() { finish(); }
-                });
-            }
-        }, "evoxa-tts-lipsync");
-        monitor.setDaemon(true);
-        monitor.start();
-    }
-
-    private void finish() {
-        if (stopped) return;
-        stopped = true;
-        avatar.audioFrame(0, 0, 0, 0);
-        cleanup();
-        currentId = "";
-        listener.onDone();
-    }
-
-    /** Stop playback immediately (STOP, barge-in, new utterance). */
+    /** Stop analysis and discard any in-flight synthesis. */
     public void stop() {
-        stopped = true;
-        pendingFile = null;
-        cleanup();
-        currentId = "";
-    }
-
-    private void cleanup() {
-        if (visualizer != null) {
-            try { visualizer.setEnabled(false); } catch (Exception ignored) { }
-            try { visualizer.release(); } catch (Exception ignored) { }
-            visualizer = null;
-        }
-        if (track != null) {
-            try { track.pause(); } catch (Exception ignored) { }
-            try { track.flush(); } catch (Exception ignored) { }
-            try { track.stop(); } catch (Exception ignored) { }
-            try { track.release(); } catch (Exception ignored) { }
-            track = null;
-        }
-        if (monitor != null) {
-            monitor.interrupt();
-            monitor = null;
-        }
+        generation++;
+        activeId = "";
+        speakingId = "";
+        speechStartAt = 0L;
+        clearPending();
+        framesRms = framesLow = framesMid = framesHigh = null;
+        stopScheduler();
+        try {
+            if (engine != null) engine.stop();
+        } catch (Exception ignored) { }
     }
 
     public void shutdown() {
         stop();
+        if (engine != null) {
+            try { engine.shutdown(); } catch (Exception ignored) { }
+            engine = null;
+        }
         File dir = new File(context.getCacheDir(), "tts");
         File[] files = dir.listFiles();
         if (files != null) for (File f : files) f.delete();
+    }
+
+    private void clearPending() {
+        Ready r = pendingReady;
+        pendingReady = null;
+        synthId = "";
+        File f = pendingFile;
+        pendingFile = null;
+        delete(f);
+        // The caller's timeout is the recovery path; never call r here because
+        // clearPending() is also used by stop().
+    }
+
+    private void onSynthDone(String id) {
+        if (id == null) return;
+        final String doneId = id;
+        main.post(() -> {
+            if (!doneId.equals(synthId)) return;
+            File f = pendingFile;
+            pendingFile = null;
+            synthId = "";
+            Wav wav = f == null ? null : Wav.read(f);
+            delete(f);
+            if (wav != null && wav.pcm != null && wav.pcm.length > 0) {
+                analyse(wav);
+            }
+            Ready r = pendingReady;
+            pendingReady = null;
+            boolean haveFrames = framesRms != null && framesRms.length > 0;
+            if (r != null) r.onReady(haveFrames);
+            if (haveFrames && !speakingId.isEmpty() && speakingId.equals(activeId)) {
+                long offset = Math.max(0L, SystemClock.elapsedRealtime() - speechStartAt);
+                startScheduler(offset);
+            }
+        });
+    }
+
+    private void onSynthError(String id) {
+        if (id == null) return;
+        main.post(() -> {
+            if (!id.equals(synthId)) return;
+            Ready r = pendingReady;
+            pendingReady = null;
+            clearPending();
+            if (r != null) r.onReady(false);
+        });
+    }
+
+    private void startScheduler(long offsetMs) {
+        stopScheduler();
+        if (framesRms == null || framesRms.length == 0 || avatar == null) return;
+        final String id = activeId;
+        final long anchor = SystemClock.elapsedRealtime() - Math.max(0L, offsetMs);
+        final int total = framesRms.length;
+        scheduler = new Runnable() {
+            @Override public void run() {
+                if (!id.equals(activeId) || id.isEmpty()) { scheduler = null; return; }
+                int i = (int) ((SystemClock.elapsedRealtime() - anchor) / FRAME_MS);
+                if (i >= total) {
+                    avatar.audioFrame(0f, 0f, 0f, 0f);
+                    scheduler = null;
+                    return;
+                }
+                if (i >= 0) {
+                    avatar.audioFrame(framesRms[i], framesLow[i], framesMid[i], framesHigh[i]);
+                }
+                main.postDelayed(this, FRAME_MS);
+            }
+        };
+        main.post(scheduler);
+    }
+
+    private void stopScheduler() {
+        if (scheduler != null) {
+            main.removeCallbacks(scheduler);
+            scheduler = null;
+        }
     }
 
     private static void delete(File f) {
@@ -312,6 +277,7 @@ public final class TtsLipSync {
         framesLow = new float[count];
         framesMid = new float[count];
         framesHigh = new float[count];
+        float peak = 0.002f;
         for (int i = 0; i < count; i++) {
             int start = i * frame;
             int end = Math.min(w.pcm.length, start + frame);
@@ -324,10 +290,12 @@ public final class TtsLipSync {
                 if (j > start && ((s >= 0) != (prev >= 0))) zc++;
                 prev = s;
             }
-            framesRms[i] = (float) Math.min(1.0, Math.sqrt(sum / Math.max(1, end - start)) / 7000.0);
+            float rms = (float) Math.sqrt(sum / Math.max(1, end - start));
+            framesRms[i] = rms;
+            if (rms > peak) peak = rms;
             float zcr = (float) zc / Math.max(1, end - start);
-            // Spread energy by zero-crossing rate; this is a coarse but cheap
-            // fallback when Visualizer is not available.
+            // Cheap spectral tilt: voiced vowels are low-ZCR, fricatives and
+            // sibilants are high. Enough to move all five visemes naturally.
             float h = (float) Math.min(1.0, zcr / 0.28);
             framesHigh[i] = h;
             framesLow[i] = (float) Math.max(0, 1.0 - h * 1.2);
@@ -336,6 +304,10 @@ public final class TtsLipSync {
             framesLow[i] /= t;
             framesMid[i] /= t;
             framesHigh[i] /= t;
+        }
+        float gain = Math.min(5.0f, 0.92f / Math.max(200f, peak));
+        for (int i = 0; i < count; i++) {
+            framesRms[i] = Math.min(1.0f, framesRms[i] * gain);
         }
     }
 

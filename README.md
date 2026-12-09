@@ -5,8 +5,8 @@
 Evoxa is a native Android app with a custom HUD-style interface. A real 3D anime companion — a rigged VRM rendered on-device with three.js — hosts the screen. She breathes, blinks, holds your gaze, leans in to listen, thinks, lip-syncs every spoken answer from the actual TTS waveform, and changes expression and body language with the emotion of each reply. Evoxa listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (27.2 MB, signed, Android 8.0+, version 2.8 / code 19)
-- **Release copy:** [`build/Evoxa-2.8.apk`](build/Evoxa-2.8.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (27.2 MB, signed, Android 8.0+, version 2.9 / code 20)
+- **Release copy:** [`build/Evoxa-2.9.apk`](build/Evoxa-2.9.apk)
 
 ---
 
@@ -32,7 +32,7 @@ Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evo
 ### Verify the download
 
 ```
-sha256  0db87669f624e9be6893adc93fa340d89fd69459c95b73772062d653d85a6a24
+sha256  0d0cfc2071bea8ff1dc666cb73bc3e6fef4cb674fd60325bcf46f2bbcccf61b7
 ```
 
 APK signing certificate SHA-256:
@@ -59,27 +59,36 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 
 ---
 
-## Release highlights (2.8)
+## Release highlights (2.9)
 
-- **The attached model is now the companion.** `avatar.vrm` is stored and served
-  uncompressed inside the APK (26.8 MB, no deflate) so it streams into WebGL
-  without a decompression stall. The old 5.1 MB placeholder model is gone.
-- **Audio-true lip-sync.** Native TTS synthesizes to a WAV, plays it through an
-  `AudioTrack` the app owns, and reads RMS + low/mid/high energy from a
-  `Visualizer` on that audio session. All five visemes blend from real speech,
-  with a 0.35 attack and 0.20 release; the mouth closes immediately on done,
-  pause, STOP or barge-in. A PCM envelope and the old text timeline remain as
-  fallbacks.
+- **Voice reliability restored.** Playback always uses the normal Android
+  `TextToSpeech.speak` path again, so the voice can never be lost to an
+  `AudioTrack`/audio-focus conflict. A second TTS engine synthesises the same
+  reply to a private WAV in parallel; its PCM envelope drives the mouth at
+  50 fps once speech starts. If synthesis is slow, the voice begins after at
+  most 0.9 s and lip-sync joins when frames are ready.
+- **Real performances, not one fixed gesture.** A procedural action library now
+  drives the whole rig: dance, wave, hug, kiss, blow a kiss, sleep, wake, sit,
+  stand, jump, spin, bow, clap, stretch, laugh, cry, angry, shy, cover face,
+  heart hands, peace, salute, pray, think, look around, yawn, sneeze, sing,
+  walk, run, point, shrug, lean, hip sway, fix hair, nod, shake head and talk.
+  Each clip fades in and out and can be interrupted by any other action.
+- **She chooses her own movement.** Idle time is filled with varied,
+  randomised actions every 7–20 s, including an occasional short nap, plus
+  small hand gestures while she speaks. She no longer repeats the same motion
+  on every message.
+- **Ask her to do anything.** Common spoken requests ("dance", "go to sleep",
+  "blow me a kiss", "give me a hug", "salute", "stop dancing") work instantly
+  and offline. Free-form requests are handled by the companion prompt, which
+  now teaches one `[ACTION:name]` tag alongside the emotion tag. Action tags
+  are stripped from the transcript and the voice exactly like emotion tags.
+- **Audio-true lip-sync.** All five visemes blend from the real synthesised
+  speech envelope with a 0.35 attack and 0.20 release; the mouth closes
+  immediately on done, pause, STOP or barge-in.
 - **Emotion tags end to end.** `EmotionTagParser` (JS + Java) strips
   `[HAPPY] [THINKING] [SURPRISED] [PLAYFUL] [SERIOUS]` safely even mid-stream,
   so tags never reach the transcript or the voice, while they drive the VRM
-  expression, brows, head tilt and posture. The system prompt now asks for
-  exactly one leading tag, optional mid-reply shifts, spoken contractions,
-  1–3 concise sentences, and no markdown, URLs, emojis or raw symbols.
-- **More alive at rest.** 60 fps render loop, bust framing, soft key/fill/rim
-  lighting, randomized 2.5–5.5 s blinks with double-blinks, breathing, weight
-  shift, listening lean with micro-nods, thinking gaze and hand pose, and
-  speaking micro-nods tied to loud syllables.
+  expression, brows, head tilt and posture.
 - **Mobile WebGL pass.** `removeUnnecessaryVertices`, `combineSkeletons`,
   `combineMorphs`, `rotateVRM0`, `frustumCulled = false`, capped device pixel
   ratio and a transparent hardware-accelerated `VrmAvatarView`.
@@ -87,7 +96,7 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 ## What it can do
 
 ### Talk and listen
-- **A real 3D companion on the stage.** The attached rigged VRM (54 humanoid bones, 10 spring-bone groups, MToon cel-shading) is rendered on-device at 60 fps with three.js + `@pixiv/three-vrm`. She breathes, blinks at natural intervals (with occasional double-blinks), follows your finger, leans in while listening, thinks with a hand raised, and lip-syncs from the actual TTS waveform — all five visemes, fast attack and smooth release, closing instantly on STOP or barge-in. Emotion tags from the LLM drive her brows, cheeks, gaze and posture. Her hair and clothes run on spring bones. Turn her off in **Settings → Interface → 3D companion** for the classic orb; low-RAM devices keep the orb automatically.
+- **A real 3D companion on the stage.** The attached rigged VRM (54 humanoid bones, 10 spring-bone groups, MToon cel-shading) is rendered on-device at 60 fps with three.js + `@pixiv/three-vrm`. She breathes, blinks at natural intervals (with occasional double-blinks), follows your finger, leans in while listening, thinks with a hand raised, and lip-syncs from the actual TTS waveform — all five visemes, fast attack and smooth release, closing instantly on STOP or barge-in. Ask her to dance, sleep, kiss, hug, bow, salute or just wave, and she performs it on her own rig; when nothing is happening she stretches, looks around or takes a short nap on her own. Emotion tags from the LLM drive her brows, cheeks, gaze and posture. Her hair and clothes run on spring bones. Turn her off in **Settings → Interface → 3D companion** for the classic orb; low-RAM devices keep the orb automatically.
 - Streaming chat with a live "reactor" orb that responds to your voice level (the orb is also the visual fallback).
 - Native Android **text-to-speech** (choose any installed voice, rate, pitch).
 - Native **speech recognition** with live partial results and automatic retry after transient errors.
@@ -234,10 +243,11 @@ node stoptest.cjs   # STOP aborts thinking (button, notification, voice barge)
 node braintest.cjs  # keyless built-in provider + Groq reasoning request
 node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
 node appactiontest.cjs # incognito, Google search, alarm/timer, command bar
-node avatarcheck.cjs  # VRM rig, emotion parser, lip-sync and native wiring
+node avatarcheck.cjs  # VRM rig, emotions, actions, lip-sync and native wiring
+node animationtest.cjs # offline dance/sleep/kiss/wave/stop commands and clean text
 ```
 
-All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end. The companion is a WebGL/VRM pipeline, so `avatarcheck.cjs` validates the shipped model, rig, expressions, emotion parser, TTS analyser and native wiring instead of rasterising it in Node; the browser preview used during development is kept out of the repository.
+All tests run the real UI in jsdom with mocked speech/canvas/audio. The voice and stop tests drive native STT/TTS/HTTP events end to end. The companion is a WebGL/VRM pipeline, so `avatarcheck.cjs` validates the shipped model, rig, expressions, action clips, emotion parser, TTS analyser and native wiring instead of rasterising it in Node; the browser preview used during development is kept out of the repository.
 
 ---
 

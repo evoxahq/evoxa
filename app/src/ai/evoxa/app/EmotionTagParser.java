@@ -6,12 +6,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Stream-safe parser for the companion's emotion tags.
+ * Stream-safe parser for the companion's emotion and action tags.
  *
  * <p>The LLM starts each reply with one of {@code [HAPPY]}, {@code [THINKING]},
  * {@code [SURPRISED]}, {@code [PLAYFUL]} or {@code [SERIOUS]} and may insert one
- * more mid-reply. Tags never reach TTS or the transcript; they only choose the
- * VRM expression.</p>
+ * more mid-reply. It may also request a physical performance with
+ * {@code [ACTION:dance]}. Tags never reach TTS or the transcript; they choose
+ * the VRM expression or animation.</p>
  */
 public final class EmotionTagParser {
 
@@ -27,20 +28,35 @@ public final class EmotionTagParser {
         }
     }
 
+    public static final class Action {
+        public final int at;
+        public final String name;
+        public final String tag;
+
+        Action(int at, String name, String tag) {
+            this.at = at;
+            this.name = name;
+            this.tag = tag;
+        }
+    }
+
     public static final class Parsed {
         public final String text;
         public final String emotion;
         public final List<Cue> cues;
+        public final List<Action> actions;
 
-        Parsed(String text, String emotion, List<Cue> cues) {
+        Parsed(String text, String emotion, List<Cue> cues, List<Action> actions) {
             this.text = text;
             this.emotion = emotion;
             this.cues = cues;
+            this.actions = actions;
         }
     }
 
-    private static final Pattern TAG = Pattern.compile(
-            "\\[(HAPPY|THINKING|SURPRISED|PLAYFUL|SERIOUS)\\]",
+    private static final Pattern TOKEN = Pattern.compile(
+            "\\[(HAPPY|THINKING|SURPRISED|PLAYFUL|SERIOUS)\\]"
+                    + "|\\[(?:ACTIONS?|ACT|ANIM)[:= ]([A-Za-z][A-Za-z0-9_\\- ]{0,31})\\]",
             Pattern.CASE_INSENSITIVE);
 
     private EmotionTagParser() { }
@@ -49,15 +65,21 @@ public final class EmotionTagParser {
         String src = raw == null ? "" : raw;
         StringBuilder clean = new StringBuilder(src.length());
         List<Cue> cues = new ArrayList<>();
+        List<Action> actions = new ArrayList<>();
         String emotion = "";
-        Matcher m = TAG.matcher(src);
+        Matcher m = TOKEN.matcher(src);
         int last = 0;
         while (m.find()) {
             clean.append(src, last, m.start());
-            String tag = m.group(1).toUpperCase();
-            String name = expressionFor(tag);
-            cues.add(new Cue(clean.length(), name, tag));
-            emotion = name;
+            if (m.group(1) != null) {
+                String tag = m.group(1).toUpperCase();
+                String name = expressionFor(tag);
+                cues.add(new Cue(clean.length(), name, tag));
+                emotion = name;
+            } else {
+                String an = normalizeAction(m.group(2));
+                if (!an.isEmpty()) actions.add(new Action(clean.length(), an, "ACTION:" + an));
+            }
             last = m.end();
         }
         clean.append(src, last, src.length());
@@ -65,11 +87,18 @@ public final class EmotionTagParser {
                 .replaceAll("[ \\t]+", " ")
                 .replaceAll("\\n{3,}", "\n\n")
                 .trim();
-        return new Parsed(text, emotion, cues);
+        return new Parsed(text, emotion, cues, actions);
     }
 
     public static String strip(String raw) {
         return parse(raw).text;
+    }
+
+    public static String normalizeAction(String name) {
+        if (name == null) return "";
+        return name.toLowerCase().trim()
+                .replaceAll("[\\s\\-]+", "_")
+                .replaceAll("[^a-z_]", "");
     }
 
     public static String expressionFor(String tag) {
