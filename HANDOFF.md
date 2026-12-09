@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-09** · release **2.9** (versionCode 20)
+Last updated: **2026-12-09** · release **3.0** (versionCode 21)
 
 ---
 
@@ -15,11 +15,34 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-2.9.apk` (27,223,854 bytes)
-- SHA-256: `0d0cfc2071bea8ff1dc666cb73bc3e6fef4cb674fd60325bcf46f2bbcccf61b7`
+- Release APK: `build/Evoxa-3.0.apk` (28,527,155 bytes)
+- SHA-256: `a3912d7a0cb3157257fc452029de1eb7ed7a6a5609d293f5ce029882d7000a64`
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
 
-## Current release highlights (2.9)
+## Current release highlights (3.0)
+
+- **Studio-clarity rendering.** `evoxa-vrm.js` init now creates the renderer
+  with `antialias: true`, caps pixel ratio at 2.5 (was 1.6 in both init and
+  `resize()` — the blur), uses `outputColorSpace = SRGBColorSpace` with
+  `toneMapping = NoToneMapping` (ACES removed), and lights the scene with
+  exactly one `DirectionalLight(0xffffff, 1.0)` at (1, 1.5, 2) plus
+  `AmbientLight(0xffffff, 0.25)` (hemisphere/fill/rim/point deleted). On
+  model load every texture gets `renderer.capabilities.getMaxAnisotropy()`.
+- **Real motion clips + mixer state machine.** Nine `.vrma` clips ship in
+  `app/src/main/assets/vrm_viewer/animations/` (idle, thinking, talking,
+  greeting, dance, clap, sleepy, stretch, walk; sources/licences in
+  `CREDITS.txt` there). `_loadClips()` loads them with GLTFLoader and
+  `_bakeClip()` retargets each onto the normalized skeleton with a
+  world-delta bake (sample source at 30 fps, replay world-space deltas on
+  this rig's bind pose, hips offset from the first sampled frame, 180°
+  facing correction when needed). `AnimationMixer` + `crossFadeTo(…, 0.45,
+  true)` drives idle/thinking/talking/greeting; wave/dance/clap/stretch/
+  yawn/walk/run/think/talk actions route to clips in `doAction()`. The
+  calibrated pose library blends OVER the clip pose via `_blendPoseLayer`
+  (envelope-weighted slerp), with hips position reset by `_hipsReset()` —
+  `_rest()` alone never restored hips position, which matters once clips
+  own it. Clip URLs resolve from the viewer script's own directory
+  (`SCRIPT_DIR`), so they work in both the app page and the harness.
 
 - **The attached model is the companion.** The user's uploaded VRM is stored
   byte-for-byte at `app/src/main/assets/avatar.vrm` (26,781,812 bytes; VRM 0.0,
@@ -579,7 +602,7 @@ cd evoxa
 ```
 
 Also required on PATH: `aapt2`, `apksigner`, `zip`, `python3`, `curl`, `unzip`.
-The script currently hardcodes `--version-code 20 --version-name 2.9`; bump both
+The script currently hardcodes `--version-code 21 --version-name 3.0`; bump both
 for every release, then copy `build/Evoxa.apk` to `build/Evoxa-<ver>.apk`,
 update `build/install.html`, `README.md`, `EXPORT-README.md`, `SHA256SUMS.txt`
 and this file. Rebuild the source/full-project export zips last.
@@ -601,7 +624,7 @@ node avatarcheck.cjs  # avatar VRM, bones, expressions, actions, assets, app wir
 node animationtest.cjs # local dance/sleep/kiss/wave/stop commands and clean text
 ```
 
-All ten pass as of 2.9. They mock the native layer, so they cannot catch
+All ten pass as of 3.0. They mock the native layer, so they cannot catch
 device-only `SpeechRecognizer`, `AudioRecord`, contacts, alarm or accessibility
 failures. The WhatsApp test mocks `whatsappContacts` / `whatsappSend` /
 `whatsappSchedule`; real contact matching, alarm delivery and lock-screen

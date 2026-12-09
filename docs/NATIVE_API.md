@@ -198,6 +198,29 @@ The companion prompt may emit one `[ACTION:name]` tag per reply; `app.js` also
 matches common spoken requests deterministically, so actions work offline and
 without model cooperation.
 
+### Studio rendering & motion clips (3.0)
+
+The renderer is created with `antialias: true`, `powerPreference:
+"high-performance"`, pixel ratio capped at 2.5, `outputColorSpace =
+SRGBColorSpace` and `toneMapping = NoToneMapping` (ACES blew the MToon
+palette to white). Lighting is exactly one soft key —
+`DirectionalLight(0xffffff, 1.0)` at (1, 1.5, 2) — plus
+`AmbientLight(0xffffff, 0.25)`; the old hemisphere/fill/rim/point stack is
+gone. On load, every texture gets the maximum anisotropy the GPU offers.
+
+Nine real humanoid `.vrma` clips ship in `vrm_viewer/animations/`
+(idle, thinking, talking, greeting, dance, clap, sleepy, stretch, walk).
+`_bakeClip()` retargets each onto the normalized skeleton with a
+world-delta bake (sample the source clip, replay world-space deltas from
+bind pose, hips offset from the first frame, facing correction when the
+source faces the other way). An `AnimationMixer` then cross-fades state
+clips (`crossFadeTo(next, 0.45, true)`): idle ↔ thinking (THINKING) ↔
+talking (SPEAKING), with greeting on wave. `vrm.update(dt)` still runs
+after `mixer.update(dt)`, so spring bones and blinking ride the clips.
+Calibrated pose actions (hug, kiss, bow…) blend over the clip pose by
+their envelope. If a clip fails to load, the procedural pose layer is the
+fallback.
+
 ## Known gaps (as of this scaffold)
 
 1. No native llama.cpp runner yet — needs NDK/arm64 build; `EngineFactory`

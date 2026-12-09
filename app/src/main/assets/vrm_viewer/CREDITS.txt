@@ -16,3 +16,20 @@ recolour, re-bake or otherwise modify the model.
 The model is rendered locally with three.js and @pixiv/three-vrm
 (MIT licence), both bundled in app/src/main/assets/vrm_viewer/.
 No model data, texture, lip-sync frame or render leaves the device.
+
+Motion clips (app/src/main/assets/vrm_viewer/animations/)
+----------------------------------------------------------
+Real humanoid skeletal animation (.vrma), retargeted onto the model at
+runtime with a world-delta bake. State clips cross-fade through an
+AnimationMixer (idle / thinking / talking / greeting); the rest are
+one-shot performances.
+
+  idle.vrma      pixiv ChatVRM "idle_loop.vrma" (MIT, pixiv Inc.)
+  thinking.vrma  tk256ailab/vrm-viewer sample motions ("Thinking")
+  talking.vrma   MokhtarOuardi/Aidelle "Talking.vrma"
+  greeting.vrma  Layla Network free VRMA clips ("Wave")
+  dance.vrma     Layla Network free VRMA clips ("Dance1")
+  clap.vrma      tk256ailab/vrm-viewer sample motions ("Clapping")
+  sleepy.vrma    tk256ailab/vrm-viewer sample motions ("Sleepy")
+  stretch.vrma   tk256ailab/vrm-viewer sample motions ("Relax")
+  walk.vrma      ekza-space/ekza-studio sample motions (MIT)

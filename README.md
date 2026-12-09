@@ -5,8 +5,8 @@
 Evoxa is a native Android app with a custom HUD-style interface. A real 3D anime companion — a rigged VRM rendered on-device with three.js — hosts the screen. She breathes, blinks, holds your gaze, leans in to listen, thinks, lip-syncs every spoken answer from the actual TTS waveform, and changes expression and body language with the emotion of each reply. Evoxa listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (27.2 MB, signed, Android 8.0+, version 2.9 / code 20)
-- **Release copy:** [`build/Evoxa-2.9.apk`](build/Evoxa-2.9.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (28.5 MB, signed, Android 8.0+, version 3.0 / code 21)
+- **Release copy:** [`build/Evoxa-3.0.apk`](build/Evoxa-2.9.apk)
 
 ---
 
@@ -32,7 +32,7 @@ Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evo
 ### Verify the download
 
 ```
-sha256  0d0cfc2071bea8ff1dc666cb73bc3e6fef4cb674fd60325bcf46f2bbcccf61b7
+sha256  a3912d7a0cb3157257fc452029de1eb7ed7a6a5609d293f5ce029882d7000a64
 ```
 
 APK signing certificate SHA-256:
@@ -59,39 +59,32 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 
 ---
 
-## Release highlights (2.9)
+## Release highlights (3.0)
 
-- **Voice reliability restored.** Playback always uses the normal Android
-  `TextToSpeech.speak` path again, so the voice can never be lost to an
-  `AudioTrack`/audio-focus conflict. A second TTS engine synthesises the same
-  reply to a private WAV in parallel; its PCM envelope drives the mouth at
-  50 fps once speech starts. If synthesis is slow, the voice begins after at
-  most 0.9 s and lip-sync joins when frames are ready.
-- **Real performances, not one fixed gesture.** A procedural action library now
-  drives the whole rig: dance, wave, hug, kiss, blow a kiss, sleep, wake, sit,
-  stand, jump, spin, bow, clap, stretch, laugh, cry, angry, shy, cover face,
-  heart hands, peace, salute, pray, think, look around, yawn, sneeze, sing,
-  walk, run, point, shrug, lean, hip sway, fix hair, nod, shake head and talk.
-  Each clip fades in and out and can be interrupted by any other action.
-- **She chooses her own movement.** Idle time is filled with varied,
-  randomised actions every 7–20 s, including an occasional short nap, plus
-  small hand gestures while she speaks. She no longer repeats the same motion
-  on every message.
-- **Ask her to do anything.** Common spoken requests ("dance", "go to sleep",
-  "blow me a kiss", "give me a hug", "salute", "stop dancing") work instantly
-  and offline. Free-form requests are handled by the companion prompt, which
-  now teaches one `[ACTION:name]` tag alongside the emotion tag. Action tags
-  are stripped from the transcript and the voice exactly like emotion tags.
-- **Audio-true lip-sync.** All five visemes blend from the real synthesised
-  speech envelope with a 0.35 attack and 0.20 release; the mouth closes
-  immediately on done, pause, STOP or barge-in.
-- **Emotion tags end to end.** `EmotionTagParser` (JS + Java) strips
-  `[HAPPY] [THINKING] [SURPRISED] [PLAYFUL] [SERIOUS]` safely even mid-stream,
-  so tags never reach the transcript or the voice, while they drive the VRM
-  expression, brows, head tilt and posture.
-- **Mobile WebGL pass.** `removeUnnecessaryVertices`, `combineSkeletons`,
-  `combineMorphs`, `rotateVRM0`, `frustumCulled = false`, capped device pixel
-  ratio and a transparent hardware-accelerated `VrmAvatarView`.
+- **Studio-clarity rendering.** The washed-out white face in 2.9 had three
+  stacked causes, all fixed: the renderer now runs with MSAA on
+  (`antialias: true`) and a pixel-ratio cap of 2.5 instead of 1.6 (that cap
+  was the blur on hi-dpi phones); tone mapping is `NoToneMapping` — ACES was
+  blowing the MToon cel colours out; and the six-light stack (ambient +
+  hemisphere + key + fill + cyan rim + cyan point) is gone, replaced by
+  exactly one `DirectionalLight(0xffffff, 1.0)` at (1, 1.5, 2) plus a
+  whisper of `AmbientLight(0xffffff, 0.25)`. Every texture also gets the
+  GPU's maximum anisotropy, so eyes and outfit stay razor-sharp.
+- **Real humanoid motion, not sine waves.** Nine genuine `.vrma` skeletal
+  clips ship in `vrm_viewer/animations/` (idle, thinking, talking, greeting,
+  dance, clap, sleepy, stretch, walk). A world-delta bake retargets them
+  onto this rig at load — frame-independent, so Mixamo/Unity/VRMA exports
+  all land correctly — and an `AnimationMixer` state machine cross-fades
+  between them (`crossFadeTo(next, 0.45, true)`) as she idles, thinks,
+  speaks and greets. Spring-bone hair/clothes still update right after the
+  mixer, and blinking/lip-sync are untouched.
+- **The calibrated pose library stays, blended over the clips.** Hug, kiss,
+  bow, salute, heart hands and the rest still play exactly as tuned, now
+  easing in and out over the running clip pose instead of fighting it.
+- **Everything from 2.9 is intact.** Reliable `TextToSpeech.speak` playback
+  with parallel WAV analysis for lip-sync, emotion tags, `[ACTION:name]`
+  performances, offline action commands, wake word, barge-in/STOP, WhatsApp
+  sends and schedules, memory and device actions.
 
 ## What it can do
 

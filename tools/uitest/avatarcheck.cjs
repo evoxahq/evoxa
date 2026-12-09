@@ -106,6 +106,19 @@ else {
     if (!new RegExp("name === '" + clip + "'").test(src)) problems.push('action clip missing: ' + clip);
   }
   if (!/_autoAction/.test(src) || !/AUTO_ACTIONS/.test(src)) problems.push('avatar has no self-directed idle actions');
+  // Studio clarity pass (3.0): no tone-mapping blow-out, one key light,
+  // hi-dpi rendering, max texture anisotropy, mixer-driven motion clips.
+  if (/ACESFilmicToneMapping/.test(src)) problems.push('renderer still uses ACES tone mapping');
+  if (!/NoToneMapping/.test(src)) problems.push('renderer does not use NoToneMapping');
+  if (!/antialias:\s*true/.test(src)) problems.push('renderer AA is off');
+  if (!/Math\.min\(window\.devicePixelRatio \|\| 1, 2\.5\)/.test(src)) problems.push('pixel ratio is not capped at 2.5');
+  if (/new T\.PointLight|new T\.HemisphereLight/.test(src)) problems.push('extra lights still bleach the MToon shading');
+  if (!/getMaxAnisotropy/.test(src)) problems.push('texture anisotropy is not maximised');
+  if (!/AnimationMixer/.test(src) || !/crossFadeTo/.test(src)) problems.push('no mixer crossfade state machine');
+  if (!/_bakeClip/.test(src)) problems.push('VRMA clips are not retarget-baked');
+  for (const clip of ['idle', 'thinking', 'talking', 'greeting', 'dance', 'clap', 'sleepy', 'stretch', 'walk']) {
+    if (!exists('app/src/main/assets/vrm_viewer/animations/' + clip + '.vrma')) problems.push('bundled clip missing: ' + clip);
+  }
 }
 
 // --------------------------------------------------------------- vendor lib
@@ -185,14 +198,14 @@ for (const f of ['AvatarController.java', 'VrmAvatarView.java', 'TtsLipSync.java
 
 // --------------------------------------------------------------- build/version
 const manifest = text('app/AndroidManifest.xml');
-if (!/versionCode="20"/.test(manifest) || !/versionName="2.9"/.test(manifest)) {
-  problems.push('manifest is not version 2.9 / code 20');
+if (!/versionCode="21"/.test(manifest) || !/versionName="3.0"/.test(manifest)) {
+  problems.push('manifest is not version 3.0 / code 21');
 }
 const build = text('tools/build.sh');
 if (!/-0 \.vrm -0 \.glb/.test(build)) problems.push('build.sh does not store VRM/GLB assets uncompressed');
 if (!/app\/src\/main\/assets/.test(build)) problems.push('build.sh does not copy app/src/main/assets');
-if (!/--version-code 20/.test(build) || !/--version-name 2\.9/.test(build)) {
-  problems.push('build.sh is not version 2.9 / code 20');
+if (!/--version-code 21/.test(build) || !/--version-name 3\.0/.test(build)) {
+  problems.push('build.sh is not version 3.0 / code 21');
 }
 
 console.log(JSON.stringify({ model: info, problems }, null, 2));
