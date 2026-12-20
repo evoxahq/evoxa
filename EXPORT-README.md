@@ -1,112 +1,100 @@
-# Evoxa — complete project export
+# Evoxa — complete source export
 
-Exported: 2026-12-09
-Current release: **Evoxa 3.0** (versionCode 21), signed APK `build/Evoxa-3.0.apk`
+Snapshot: **2026-12-20**
+Release in this tree: **Evoxa 10.3.25** (versionCode 130), signed `build/Evoxa.apk`
+Package: `ai.evoxa.app` · min SDK 26 · target SDK 34
 
-This archive is a full snapshot of the Evoxa project: Android source, WebView
-UI/assets, build toolchain, tests, docs, signing key, and every release APK.
+This archive is the full working source of the Evoxa Android app: Java native
+code, WebView UI (HTML/CSS/JS), resources, JNI/C++ sources, bundled on-device
+models, build scripts, the test suite, docs and the release signing key.
 
 ## Contents
 
 ```
 evoxa/
-├── app/                     Android source, resources, assets (HTML/CSS/JS)
+├── app/
 │   ├── AndroidManifest.xml
-│   ├── res/
-│   ├── assets/              WebView UI: index.html, js/, css/, fonts/
-│   └── src/main/assets/     avatar.vrm + vrm_viewer/ (Three.js runtime)
-│   └── src/ai/evoxa/app/    MainActivity.java, TtsLipSync.java, ...
-├── build/                   Built + signed APKs and install page
-│   ├── Evoxa.apk            Current build (3.0)
-│   ├── Evoxa-1.0..3.0.apk   Release history
-│   ├── Evoxa-debug.apk      Debug build with diagnostics enabled
-│   └── install.html         Local download page
-├── docs/NATIVE_API.md       Native bridge / JS API reference
+│   ├── res/                     layouts, drawables, accessibility config
+│   ├── assets/                  WebView UI: index.html, js/, css/, fonts/
+│   ├── cpp/                     native helper sources
+│   ├── jni/                     bundled arm64 native libraries
+│   └── src/
+│       ├── ai/evoxa/app/        all Java sources (services, voice, computer-use)
+│       └── main/assets/         avatar.vrm, vrm_viewer/, sherpa-hi/ STT model
+├── docs/NATIVE_API.md           native bridge / JS API reference
+├── server/                      local asset/dev server helper
 ├── tools/
-│   ├── build.sh             Full compile → dex → package → sign pipeline
-│   ├── zipalign.py          Pure-Python zipalign
-│   ├── android.jar          Android API 34 stubs
-│   ├── r8.jar               R8/D8 dexer
-│   ├── platform-34.zip      Android platform package
-│   └── uitest/              jsdom UI/regression tests
-├── evoxa.keystore           Release signing key
-└── README.md                Project documentation
+│   ├── build.sh                 compile → dex → package → align → sign
+│   ├── fetch-tools.sh           downloads the Android SDK jars build.sh needs
+│   ├── zipalign.py              pure-Python zipalign
+│   ├── sync.sh                  asset sync helper
+│   ├── sherpa/                  sherpa-onnx jars used by the STT engine
+│   ├── avatar/                  avatar tooling
+│   └── uitest/                  jsdom + JVM regression suites (node_modules included)
+├── evoxa.keystore               release signing key (alias `evoxa`)
+├── README.md                    project documentation
+├── HANDOFF.md                   engineering handoff notes
+├── SHA256SUMS.txt               historical APK checksums
+└── EXPORT-README.md             this file
 ```
 
-## Release APK
+## What is intentionally not in the archive
 
-- File: `build/Evoxa-3.0.apk` (28.5 MB)
-- Package: `ai.evoxa.app`
-- Version: 3.0 (code 21)
-- Min SDK: 26 (Android 8.0+), target SDK: 34
-- SHA-256: `a3912d7a0cb3157257fc452029de1eb7ed7a6a5609d293f5ce029882d7000a64`
-- Signing certificate SHA-256:
-  `F3:BF:69:D0:12:6C:A4:91:61:95:9C:A1:8A:18:2F:56:B7:C3:48:1E:B0:BF:73:DF:36:93:30:11:7F:15:6A:97`
+| Excluded | Why / how to restore |
+| --- | --- |
+| `build/` (4 GB) | Generated APKs, release history, install page, export bundles. Recreate with `tools/build.sh`. |
+| `tools/android.jar`, `tools/r8.jar`, `tools/platform-34.zip` | ~100 MB of SDK/toolchain binaries. `./tools/fetch-tools.sh` downloads the exact pinned versions. |
+| `.git/` | Repository history; the archive is a working-tree snapshot, not a clone. |
 
-Every APK's SHA-256 is listed in `SHA256SUMS.txt`.
+Everything else needed to build is present, including the keystore and the
+132 MB Hindi STT model (`app/src/main/assets/sherpa-hi/model.int8.onnx`).
 
 ## Build
 
-Requirements (the ones used here): JDK 17, `aapt2`, `apksigner`, `zip`,
-Python 3, bash. The Android SDK jars are bundled in `tools/`, so no SDK
-install is needed.
+Requirements: JDK 17, `aapt2`, `apksigner`, `zip`, Python 3, bash.
 
 ```sh
 cd evoxa
+./tools/fetch-tools.sh      # one-time: Android 34 stubs + R8/D8 8.3.37
 ./tools/build.sh            # release → build/Evoxa.apk
 ./tools/build.sh --debug    # debug   → build/Evoxa-debug.apk
 ```
 
-Bump the version in `tools/build.sh` and `app/AndroidManifest.xml` (`--version-code` / `--version-name`)
-and update `build/install.html` + `README.md` for each release.
+Version lives in two places — keep them in sync:
+`app/AndroidManifest.xml` (`android:versionCode` / `android:versionName`) and
+the `--version-code` / `--version-name` flags in `tools/build.sh`.
 
 ## Tests
 
 ```sh
 cd tools/uitest
-node run.cjs         # app boot + core UI
-node tooltest.cjs    # tool-call parsing
-node actiontest.cjs  # "open YouTube and play …" action resolution
-node braintest.cjs   # provider routing / fallbacks
-node voicetest.cjs   # tap → reply → auto-listen → barge-in → STOP button
-node stoptest.cjs    # STOP aborts thinking (button, notification, voice barge)
-node whatsapptest.cjs # WhatsApp sends, both prompt styles, ambiguity, scheduling
-node appactiontest.cjs # incognito, Google search, clock alarm/timer, command bar
-node avatarcheck.cjs  # 3D companion VRM, emotion parser, lip-sync and native wiring
+node run.cjs            # app boot + core UI
+node taptest.cjs        # computer-use tap precision / gesture fallback chain
+node voicetest.cjs      # tap → reply → auto-listen → barge-in → STOP
+node braintest.cjs      # provider routing / fallbacks
+node computeruse100test.cjs
+node unifiedvoice105test.cjs
+# … 47 suites total; several are load-sensitive and pass on rerun
 ```
 
-`node_modules` is included, so the tests run offline. The companion is a
-WebGL/VRM pipeline, so `avatarcheck.cjs` validates the shipped model, rig,
-emotion parser, TTS analyser and native wiring rather than rasterising it in
-Node.
+The Java suites (`ComputerUseJavaTests.java`, `VoiceEngineJavaTests.java`) run
+against `tools/uitest/jvm_stubs` with plain `javac`/`java`.
 
 ## Signing key
 
-`evoxa.keystore` (alias `evoxa`) signs every release so updates install over
-older versions. Store password and key password are both `evoxa-release`.
-**This is a self-signed key for sideloading only.** Do not publish the keystore
-if you plan to distribute the app publicly; generate your own and re-sign.
+`evoxa.keystore`, alias `evoxa`, store and key password both `evoxa-release`.
+It is a self-signed key for sideloading. Do not publish the keystore if you
+plan to distribute the app publicly; generate your own and re-sign.
 
 ## Notes
 
-- Free AI stack: built-in keyless provider (`evoxa` via Pollinations) plus
-  optional free keys for Gemini / OpenRouter / Groq / Mistral, with an offline
-  deterministic fallback.
-- WhatsApp sending uses a deterministic parser + native contact lookup. With
-  Accessibility enabled Evoxa taps Send; otherwise it opens a prefilled chat.
-  Scheduled sends use `setAlarmClock` + `AlarmManager`, survive app death,
-  reboots and app updates, and work offline. They fire with Evoxa closed; when
-  the phone is locked, a full-screen notification wakes the screen, asks for
-  unlock, then opens the chat and sends.
-- Voice uses Android `SpeechRecognizer` + TTS on the main thread. If the
-  embedded engine keeps returning no match, Evoxa prefers the Google engine,
-  retries with minimal settings, and falls back to the phone voice-input screen
-  (`ACTION_RECOGNIZE_SPEECH`) or the **Phone voice input** switch.
-- Assets are packaged inside the APK; the WebView loads them from the local
-  `https://` asset server and caching is disabled after updates.
-- The 3D companion is the attached **AvatarSample_A** VRM
-  (`app/src/main/assets/avatar.vrm`, stored uncompressed) rendered with the
-  bundled Three.js + three-vrm runtime
-  (`app/src/main/assets/vrm_viewer/three-vrm.min.js`). Its mouth is driven by
-  the native TTS waveform and its expression by emotion tags. The 2D orb
-  remains the fallback and the **3D companion** toggle in Settings.
+- Providers: Evoxa Built-in, Gemini, Groq, OpenRouter, Mistral, xAI; modes
+  Auto / Live / Eco / Offline.
+- Voice: Gemini Live plus a local path (Silero VAD via sherpa-onnx + Indic
+  Conformer Hindi int8 STT), all inside `EvoxaVoiceSessionManager` /
+  `EvoxaHearingEngine`.
+- Device control: `EvoxaA11yService` + `EvoxaComputerUseEngine` +
+  `EvoxaElementMatcher`, with an on-screen `VisualCursor`, a layered tap
+  fallback (ACTION_CLICK → gesture → verified BACK) and verify-before-speaking.
+- The floating pill is a foreground service (`stopWithTask=false`) with a
+  watchdog restore receiver; it survives Home and Recents clear until ended.

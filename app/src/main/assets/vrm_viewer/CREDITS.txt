@@ -1,35 +1,32 @@
 Evoxa companion — model credits
 ================================
 
-avatar.vrm is the user-supplied rigged VRM model "AvatarSample_A" by the
-VRoid Project. It is stored byte-for-byte as uploaded; Evoxa does not
-recolour, re-bake or otherwise modify the model.
+avatar.vrm is the user-built rigged VRM model "Evoxa" (author Evoxa),
+exported from VRoid Studio (UniGLTF) and supplied by the project owner.
+It is stored byte-for-byte as supplied; Evoxa does not recolour, re-bake
+or otherwise modify the model file. Clothing (tops, bottoms, shoes) is
+separate mesh/material layers in this model.
 
-  Title:    AvatarSample_A
-  Author:   VRoid Project
-  Format:   VRM 0.0 (GLB), 54 humanoid bones, 10 spring-bone groups
-  Licence:  The embedded VRM metadata records licenseName "Other" and links
-            the VRoid Hub licence terms that allow use by everyone, including
-            modification and redistribution.
-            https://vroid.pixiv.help/hc/en-us/articles/4402752731289
+  Title:    Evoxa
+  Author:   Evoxa (VRoid Studio custom model, hub.vroid.com/users/131800254)
+  Format:   VRM 0.0 (GLB), 54 humanoid bones, 9 spring-bone groups
+            (outfit updated by the author; separate tops/bottoms/shoes meshes)
+  Licence:  The embedded VRM metadata records licenseName "Other" with
+            VRoid Hub terms: everyone may use it, commercial use allowed,
+            sexual expression allowed, BUT modification and redistribution
+            are disallowed in this export. It is bundled at the model
+            author's request for the author's own sideloaded build; do not
+            redistribute this APK/model publicly without re-exporting
+            under permissive terms.
+            https://hub.vroid.com/license?allowed_to_use_user=everyone&characterization_allowed_user=everyone&corporate_commercial_use=allow&credit=unnecessary&modification=disallow&personal_commercial_use=profit&redistribution=disallow&sexual_expression=allow&version=1&violent_expression=allow
 
 The model is rendered locally with three.js and @pixiv/three-vrm
 (MIT licence), both bundled in app/src/main/assets/vrm_viewer/.
 No model data, texture, lip-sync frame or render leaves the device.
 
-Motion clips (app/src/main/assets/vrm_viewer/animations/)
-----------------------------------------------------------
-Real humanoid skeletal animation (.vrma), retargeted onto the model at
-runtime with a world-delta bake. State clips cross-fade through an
-AnimationMixer (idle / thinking / talking / greeting); the rest are
-one-shot performances.
-
-  idle.vrma      pixiv ChatVRM "idle_loop.vrma" (MIT, pixiv Inc.)
-  thinking.vrma  tk256ailab/vrm-viewer sample motions ("Thinking")
-  talking.vrma   MokhtarOuardi/Aidelle "Talking.vrma"
-  greeting.vrma  Layla Network free VRMA clips ("Wave")
-  dance.vrma     Layla Network free VRMA clips ("Dance1")
-  clap.vrma      tk256ailab/vrm-viewer sample motions ("Clapping")
-  sleepy.vrma    tk256ailab/vrm-viewer sample motions ("Sleepy")
-  stretch.vrma   tk256ailab/vrm-viewer sample motions ("Relax")
-  walk.vrma      ekza-space/ekza-studio sample motions (MIT)
+Motion clips: none ship in 4.6.1. All animation (clips, poses, micro-motion,
+expressions, lip-sync and blink) was removed at the owner's request,
+returning to the still 4.6 presentation as a clean slate for a future
+from-scratch action system. Earlier clip sources (pixiv ChatVRM idle,
+dlp3d thinking, Aidelle talking, pixiv VRMA MotionPack, BlowKiss by
+AirisuAsbel) are no longer bundled.

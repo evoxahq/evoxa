@@ -3,7 +3,7 @@
 This file exists so a different model, machine, or session can continue Evoxa
 without losing context. Keep it up to date after every meaningful change.
 
-Last updated: **2026-12-09** · release **3.0** (versionCode 21)
+Last updated: **2026-12-16** · release **7.0** (versionCode 56)
 
 ---
 
@@ -15,9 +15,330 @@ through real Android intents, uses the camera, remembers local facts, and routes
 requests through free AI providers with an offline rule-based fallback.
 
 - Package: `ai.evoxa.app` · minSdk 26 · targetSdk 34 · Java 8 source level
-- Release APK: `build/Evoxa-3.0.apk` (28,527,155 bytes)
-- SHA-256: `a3912d7a0cb3157257fc452029de1eb7ed7a6a5609d293f5ce029882d7000a64`
+- Release APK: `build/Evoxa-7.0.apk` (11,810,681 bytes)
+- SHA-256: `f9b7f308bb8a1c9d65ecaab5b39ff65d58151fb611b25a80a7ee228f9f0ca1d3`
+- 7.0: full ground-up visual redesign — the Prism design system. Deep
+  midnight-navy grounds, electric violet → indigo → blue gradients, layered
+  glass surfaces built from translucent gradients + inset highlights (no
+  backdrop-filter, so Android WebView stays fast). New shell: glass top bar
+  (menu, gradient brand, live/compute chip, clock, threads, layout, settings,
+  profile chip), a headerless companion stage, redesigned welcome with
+  "Your AI Toolkit" cards, pill composer with gradient send, and a floating
+  bottom nav Chat / Voice / [mic] / Chats / More. Settings is now a two-level
+  sheet: a searchable menu of eight sub-pages (brain, voice, chats, memory,
+  system, appearance, whatsapp, about) with a back button and per-page
+  titles. New full-screen voice companion overlay (orb, live state, interrupt
+  and voice-settings shortcuts) reusing the real mic/TTS/stop handlers.
+  Default accent moves to violet (#8b5cf6); all accent swatches and the 3D
+  viewer/orb palettes retuned to the electric set. Every JS id/class/state
+  and all feature contracts (chat management, threads, media, camera, voice,
+  WhatsApp, automation, relationship engine, float mode) are preserved; the
+  full 19-suite jsdom battery is green. Supersedes 6.0 Studio entirely.
+- 6.0: complete Studio redesign (quiet charcoal, neutral surfaces, blue accent, no cyberpunk/HUD styling, no Orbitron, no blurred animated backdrop). Orb fallback rewritten as a calm two-ring presence. All layout, float, chat, thread, media, camera, settings and onboarding contracts preserved.
+- 5.0.1: header redesign for a 360dp budget (smaller pill/icons, tighter
+  gaps, version badge + net label collapse under 420px, brand name under
+  360px) and layout controls now depend on the 3D companion everywhere:
+  updateLayoutControls hides the header layout button, disables the
+  settings select and forces split when avatar3d is off
+  (companionOn/setLayout guard, body.companion-off hides the stage);
+  layout voice phrases explain instead of changing layout. Covered in
+  chattest.
+- 5.0: chat management + threads. Every stored message has a stable id;
+  msg actions now copy/edit(user, inline editor that regenerates)/delete
+  (user deletes its reply too)/select on every row; multi-select bar
+  (Copy/Delete/Cancel). Threads: S.threads + activeThreadId persisted,
+  legacy messages migrate into the first thread, Chats tab in settings +
+  header button, auto titles from first user line. Shared memory across
+  threads: global facts plus crossThreadDigest injected into the system
+  prompt. In floating mode the status readout docks above the composer
+  (stage-foot moved into dock-wrap) instead of stranding where she was.
+  Covered by tools/uitest/chattest.cjs.
+- 4.6.7: pinch anchors at the fingers (transform-origin = pinch midpoint;
+  release solves the exact left/top that preserves the anchored content),
+  and the release no longer animates old→new: geometry is committed with a
+  forced style flush while transitions are still disabled. Position rule
+  relaxed from "centre on screen" to "a slice of her visible" so she can
+  overflow any edge like a pet. Verified by synthetic touch tests (anchored
+  pinch bake, baked drag position).
+- 4.6.6: no body cropping. Float size is canvas-only (applyFloatRect keeps
+  render zoom at 1), so her whole body is always drawn inside the grown
+  surface and can be reached by dragging; pinch previews with a compositor
+  transform (baked on release) for buttery resize; will-change added.
+  Quality raised: DPR cap 2.5→3, backbuffer budget 2.4→3.4 MP.
+- 4.6.5: no crop box. floatRectNow grows the (invisible) render surface
+  with floatScale (w/h = base * scale, no screen-sized cap) and only
+  clamps her CENTRE on screen so edges may run off any side; the renderer
+  keeps a 2.4 MP backbuffer budget (resize dprCap) instead of shrinking
+  her, so huge sizes stay lag-free. She is now a true floating pet.
+- 4.6.4: no size ceiling (window clamps and the camera dist floor removed;
+  render zoom now has no upper limit, only the near plane), and stronger,
+  more accurate lip-sync: _speakFace now honours the real TTS waveform
+  frames (audio-driven path priority, RMS^0.55*1.55 with noise-floor
+  gating) alongside the text timeline, shared _mouthDrive writer with
+  46/30 damping and close = 1 - openness. Audio-driven coverage added to
+  cameratest.
+- 4.6.3: mouth now starts exactly with the voice. speakText queues the
+  utterance (ttsSpeechQueue) instead of calling viz.speak immediately;
+  handleTts starts the lip-sync timeline on the tts 'start' event (both
+  native TTS and web speech emit it when audio begins), and a
+  stopped/error event drops the queue so a late start animates nothing.
+  Covered by tools/uitest/speechsync.cjs.
+- 4.6.2: speaking motion + lip-sync written from scratch on the frozen base
+  (no old clips/pose code): speechTimeline syllable sequencer, _speakFace
+  (fast open/slow close, mouth closure between syllables and on bilabials,
+  silence past the utterance), _speakMotion (phrase-paced multi-octave
+  value-noise breathing, stressed-syllable head nods through a damped
+  spring with neck follow-through, noise sway). Fixed: vowel class ->
+  viseme-name mapping (CLOSER), elapsed clamped at 0, self-contained
+  noise helpers. Covered by the cameratest speaking block.
+- 4.6.1: back to the still 4.6 presentation per user request — the 4.7
+  mocap system and 4.7.1 face fixes are fully reverted AND taken further:
+  no clips, no mixer, no poses/director/micro-motion, and the face is
+  frozen every frame (_freezeFace zeroes all expression/viseme/blink
+  morphs; mouth sections deleted). Prompt forbids action claims. Manual
+  float drag/resize + camera orbit remain user layout controls only.
+- 4.7.1: face/bend fixes — thinking/responding now use calm idle_relaxed
+  (think_chin lean-back clip no longer auto-plays; tag removed from
+  prompt), EMOTIONS presets dropped the smile-granting relaxed/happy
+  boosts (neutral has no forced joy), fallback morph driver zeroes all
+  MTH_* morphs each frame and drives Fcl_MTH_Close = 1-maxViseme, audio
+  RMS gated below 0.06, mouth release damping 0.20→0.50 for snappy
+  open-close lip-sync.
+- 4.7: real mocap system rebuilt from scratch on the 4.5 clean slate.
+  Restored proven world-delta bake + AnimationMixer crossfades (git 3.0
+  machinery, range-bake support added). Bundled clips: idle_relaxed/
+  think_chin/talk_1 (restored ChatVRM/dlp3d/Aidelle), pixiv MotionPack
+  greeting_src (wave 0-4.6s + nod 4.2-7.3s ranges), idle_shift (06 model
+  pose), idle_curious (01 full body), shrug_playful (04), happy_sway (05
+  spin), peace (03), BlowKiss by AirisuAsbel, dance (owner-supplied
+  Dance 25). Not bundled: full-song dance packs, FancyDressParty 81s,
+  Reading Loop 19MB, Easy Animator .exe. Director: idle pool rotates
+  every 9-15s, speaking alternates talk_1/idle_shift every 6-9s,
+  listening=wake lean over idle_relaxed, thinking=think_chin, wake wave.
+  Micro layer: value-noise breathing (no sine limbs), saccade darts,
+  irregular blink, damped eye-head follow. Brain [ACT:] tags dispatch to
+  clips only. Credits in vrm_viewer/CREDITS.txt.
+- 4.6: avatar model replaced with the owner's updated VRoid export
+  (outfits changed; separate tops/bottoms/shoes meshes, 54 bones, standard
+  expression presets, 9 spring groups). Verified byte-identical in APK
+  (md5 2cd7602a27c8e3e8dfc30a69e96649fb); framing measures her hips height
+  at load; no actions/clips (4.5 clean slate retained).
+- 4.5: ALL remaining animation removed for a from-scratch rebuild later —
+  the three presence state clips (idle/thinking fold-arms/talking), the
+  AnimationMixer + bake/retarget code, state/idle/emotion poses and
+  speaking micro-nods are gone; all .vrma files deleted from assets. She
+  is a static stance with only blink, eye gaze, facial expressions and
+  lip-sync. Manual float drag/resize + camera orbit remain user controls.
+- 4.4: ALL avatar actions removed (user-chosen full scope). Deleted:
+  procedural pose library (_poseAction + tables), clip performances
+  (doAction/queue; only idle/thinking/talking state clips ship now —
+  other .vrma files removed from assets), autonomous/director/tap
+  reactions, deterministic phrase actions, brain [ACTION:] handling
+  (prompt now forbids action claims; native/JS stubs no-op), float/
+  bubble positioning actions + roam + sit tracking. Kept: state clips,
+  expressions/blink/gaze/lip-sync, manual float drag/resize and camera
+  orbit as user layout controls. Relationship warmth is emotion-only now.
+- 4.3: avatar model swapped to the owner's VRoid-Studio-built VRM ("Evoxa",
+  10,230,832 bytes; separate tops/bottoms/shoes materials+meshes, 54 bones,
+  8 spring groups). Its morph names are prefixed (Face.M_F00_..._Fcl_*), so
+  evoxa-vrm gained a morph-target fallback driver (_buildMorphDriver/
+  _setExpr, native preset path preferred) and now measures the real hips
+  height at load. Licence in metadata: sexual use allow, modification/
+  redistribution disallow (personal sideload only; see CREDITS.txt).
+- 4.2: multiple custom OpenAI-compatible endpoints (Settings → Brain →
+  Custom endpoints, max 5: label/baseUrl/key/model/vision each). ai.js
+  registerCustom/customEntries normalize base URLs, providerChain includes
+  them in routing (explicit pin or Auto fallback before built-in), and
+  streamOpenAi posts to {baseUrl}/chat/completions with the configured
+  model/key/vision flag; Test uses the same path. Requests go directly to
+  the user's server via the existing native HTTP bridge. Covered by
+  tools/uitest/customendpointtest.cjs.
+- 4.1: relationship engine on the 4.0 base (4.0.1 hairstyle system fully
+  reverted per user). Affinity/mood/interactions/firstSeen persisted in
+  settings; sentiment in runTurn adjusts affinity and queues a matching
+  reaction (wave/blow_kiss/heart_hands by level); buildSystem injects
+  relationship context + mood; Settings → Interface shows closeness meter,
+  stats, mood, reset. Mature mode: DOB-gated (18+) opt-in toggle, default
+  off; when on, prompt switches to romantic-companion tone with a
+  non-explicit guardrail (no graphic sexual content; consent/boundaries
+  first). Covered by tools/uitest/relationshiptest.cjs.
+- 4.0.1: real hairstyle system (was claimed-but-imaginary). 3D hairpieces
+  parented to the head bone (bun/ponytail/side-tail/bow/ribbons, ponytail
+  springy lag in _update) + hair-material tints (pink_bun/pink_bow/
+  purple_bow/red_ponytail), exposed as [ACTION:hairstyle[_x]] and voice
+  phrases, persisted in settings.hairstyle and re-applied on avatar ready.
+  System prompt forbids claiming untagged styles.
+- 4.0: complete visual redesign (Aurora Glass) in app.css — floating glass
+  header pill, inset stage card, glass bot bubbles + gradient user bubbles,
+  pill composer/dock, segmented settings tabs, refined providers/switches/
+  onboarding/boot. Perf: animated blurred aurora + mix-blend scanlines
+  removed (static gradients), backdrop-blur removed from sheet/input/dock
+  (solid glass), voice-wave/stop animations are transform-only, replayed
+  history renders without entry animation. All ids/classes/logic preserved;
+  full jsdom suite green.
+- 3.9.1: shared media links are watched, not browser-opened.
+  fetchMediaAsDataUrl (GIFs sent whole, stills downscaled, video poster
+  frame) feeds a vision round in the deterministic fast path
+  (tryFastAction, before the URL-open intercept) and a look_at_image tool
+  for the brain path (result attaches via the same toolImage plumbing as
+  screenshots). Explicit "open … in my browser" still opens the browser.
+  No vision provider connected → honest fallback, browser never launched.
+  Covered by tools/uitest/mediatest.cjs.
+- 3.9: link previews (js/previews.js — OG cards via native HTTP bridge with
+  localStorage cache, image/GIF inline media, direct-video loop players,
+  YouTube thumbnails; lazy via IntersectionObserver, max 3/message, only on
+  finished bubbles, DOM textContent-built) + anti-lag pass: adaptive DPR in
+  evoxa-vrm _tick (EMA frame time, steps 2.5→1 and back), stream paint
+  throttle 90ms in app.js paint(), AvatarController audioFrame throttled
+  50→30fps, .msg content-visibility:auto, .glass blur 12→6px.
+- 3.8: float resize is now render zoom, not window resize — the canvas rect
+  is fixed-size and may slide partly off-screen (body can reach any edge),
+  `EvoxaAvatar.setRenderZoom` dollies the full-body camera (floored at the
+  height fit), and applyFloatRect no longer derives floatScale from the
+  clamped rect (the old snap-back-to-default bug). Grab zone tightened to
+  her actual body so touches beside her scroll the chat (herZone/onHer).
+- 3.7.2: float drag/resize rebuilt on touch events (capture-phase,
+  non-passive touchmove preventDefault; fd* state machine in
+  bindTouchReactions) with transform-only movement during the gesture
+  (rAF-throttled, origin 0 0) and geometry baked once on release — pointer
+  events over the click-through chat were being pointer-cancelled by
+  native scroll and left/top updates forced layout+resize per move.
+  Synthetic touch drag/pinch covered in floatlayouttest.
+- 3.7.1: float drag fixed (full-body grab zone via frameFractions, drag
+  follows outside her rect, touch-action:none lock on the messages element
+  while she is grabbed so chat scroll cannot steal the gesture). Held sit
+  no longer sets _sleeping (only sleep does), so sitting persists across
+  turns until stand/idle; if her bubble scrolls off the top of the chat she
+  stands and glides down. Sit/stand/lie poses rewritten as sequenced
+  transitions from a captured from-pose (_captureFromPose/_restoreFromPose):
+  glance-down + hips descent + settle bounce + hands-on-thighs for sit,
+  forward-lean + press-up for stand, gravity roll-over + pillow arm +
+  breathing for lie (lie_on_message now holds).
+- 3.7: floating is click-through and arm-safe — full-body framing fits her
+  arm span (distH in _frameShot, frameFractions exported for bubble
+  alignment), the float stage has pointer-events:none and only a grab on
+  her expanded body zone (herZone) drags/resizes her window. Bubble play
+  actions (stand/jump/lie on message, play_with_chats, scroll_chat_up/down)
+  align the window to bubble tops via those fractions and ride the bubble
+  on chat scroll; autonomous roam sometimes scrolls the chat herself.
+- 3.6.1: floating mode is borderless (transparent stage, no border/glow/
+  corners/hint) with full-body framing (`EvoxaAvatar.setFullBody`, applied
+  by setLayout only in float mode; bust framing elsewhere unchanged).
+- 3.5.1 (user asked to stay on the working 3.5 line — config still declares
+  canTakeScreenshot): screenshot *summary* fixed. The fast screenshot path
+  used to end the turn at "saved … preview attached" without ever sending
+  the preview anywhere. It now sends the preview to a vision-capable brain
+  in the same turn (AI.stream with image, needs-vision chain) and speaks
+  the summary; with no vision provider connected it says so honestly and
+  names the fix (add a Gemini key). The LLM-tool path likewise strips the
+  preview and adds a do-not-invent note when no vision brain is connected.
+  EvoxaA11yService lifecycle callbacks remain Throwable-guarded and
+  captureScreenshot remains reflective/Object-typed (harmless hardening
+  kept from the short-lived 3.6).
+- 3.5 fixes: capability intercepts in tryFastAction win over the generic
+  "open <app>" shortcut (power menu, app info, URLs, open-by-filename,
+  open-this-file via remembered search hit, find-latest-file); bare
+  "unmute" remembers the last muted stream in BOTH JS and Java
+  (VolumeManagerHelper.lastMutedStream); legacy findAndLaunch token
+  overlap ignores "com"/short tokens with a ≥60 threshold (the Compass
+  bug); accessibility config declares canTakeScreenshot and the
+  screenshot path falls back to GLOBAL_ACTION_TAKE_SCREENSHOT;
+  files_search retries category-only on a name miss ("latest PDF
+  invoice"), pre-checks media permission, and JS auto-requests
+  READ_MEDIA_* once on MEDIA_FILES permission_required.
+- 3.4 fix: manifest declares `WRITE_SETTINGS` (with `tools:ignore="ProtectedPermissions"`),
+  without which Android never lists Evoxa in Modify-system-settings.
 - Signed with `evoxa.keystore` (alias `evoxa`, passwords `evoxa-release`)
+
+## Current release highlights (3.6)
+
+- **Third layout: floating Evoxa.** `setLayout('split'|'full'|'float')` in
+  app.js (body classes `chat-full` / `float-mode`; header button cycles
+  split→full→float, Settings → Interface → Layout select mirrors it, choice
+  + float geometry persist in settings.layout/floatX/floatY/floatScale).
+  In float mode the chat console is fullscreen and `#stage` becomes a
+  fixed pet-style window (CSS in app.css `body.float-mode .stage`;
+  geometry from `floatRectNow()`/`applyFloatRect()` inline styles, cleared
+  on exit). Gestures remap only in float mode: one-finger drag anywhere on
+  the window moves it, pinch resizes (midpoint drag moves), wheel resizes,
+  double-tap resets rect+camera; tap-her reactions unchanged. She roams by
+  herself: a 4s interval in start() glides her to a random spot every
+  ~14–28s while idle (CSS left/top transition). Brain/voice actions
+  float_left/right/up/down/center/corner/reset + bigger/smaller go through
+  applyAction→floatAction (also ACTION_PHRASES + ACTION_REPLY + system
+  prompt). sitOnMessage switches to full temporarily without persisting
+  (setLayout noPersist). Covered by tools/uitest/floatlayouttest.cjs.
+- **Header OFF fixed:** manifest now declares ACCESS_NETWORK_STATE —
+  without it getNetworkCapabilities returned null and the net chip was
+  permanently OFF/red even with working internet.
+
+## Current release highlights (3.3)
+
+- **Native capabilities package** `app/src/ai/evoxa/app/capabilities/` (Java;
+  build.sh javac line now also compiles `capabilities/*.java`). One entry
+  point: `Bridge.capability(tool, json)` → `EvoxaCapabilityRouter.handle`
+  → `CapabilityResult` JSON (`ok/status/message/data`, plus
+  `permission/​settingsAction/userPrompt` for PERMISSION_REQUIRED).
+  Modules: AppControlManager (alias+fuzzy launcher match, ambiguous ties
+  reported not launched, list, app-info, nav via a11y), BrowserManager
+  (normalize URL, google/youtube/duckduckgo/wikipedia/bing search,
+  Custom-Tabs-service-resolved tab or honest browser fallback — no
+  AndroidX in this build, so no `androidx` FileProvider class either;
+  files open via MediaStore URIs + grant flags), VolumeManagerHelper
+  (5 streams, % + steps, mute memory, DND-access reported),
+  BrightnessManagerHelper (`canWrite` gate → PermissionRequired with
+  ACTION_MANAGE_WRITE_SETTINGS), PowerManagerHelper (sticky battery
+  intent, lock/power-dialog via a11y GLOBAL_ACTION_*, saver settings),
+  FileManagerHelper (MediaStore.Files search with ESCAPE'd LIKE,
+  category→MIME/relative-path, StatFs GB), ScreenshotManagerHelper
+  (a11y `takeScreenshot` API 30+ → PNG into Pictures/Evoxa; API 28–29
+  GLOBAL_ACTION_TAKE_SCREENSHOT + latest-MediaStore lookup; analyze →
+  ≤512px JPEG base64), ClipboardManagerHelper (copy/read/clear, API 28+
+  clearPrimaryClip, foreground-read caveat in the spoken message).
+  `CapabilityPermissionsChecker` → `capabilities_status` +
+  `openCapabilitySettings` + `requestMediaFiles` (REQ_MEDIA_FILES=46).
+- **Accessibility service extended additively** (`EvoxaA11yService`):
+  `performGlobalActionByName` (home/back/recents/notifications/
+  quick_settings/lock_screen/power_dialog/take_screenshot, Throwable-
+  guarded, API-gated ≥28) and `captureScreenshot(executor, cb)` (API 30+).
+  Existing YouTube/WhatsApp/step behaviour untouched; the service config
+  `packageNames` restriction is unchanged.
+- **JS wiring:** `bridge.js` capability methods; `ai.js` TOOL_HELP gains
+  all tools and `toolResultsMessage` truncates `imageBase64` (the preview
+  travels as a real image instead: app.js rounds attach `toolImage` to
+  the next AI round only when `AI.chain(settings, true)` is non-empty,
+  else continue text-only); `app.js` execTool cases + aliases +
+  friendlyTool labels + deterministic fast phrases for brightness/lock/
+  screenshot/volume/clipboard/battery+storage via `capFast` (permission
+  guidance spoken verbatim). Covered by `tools/uitest/capabilitytest.cjs`
+  (mocked native bridge: routing, args, permission speech, no base64 in
+  transcript, round-2 Gemini inline_data) and avatarcheck additions.
+  Manifest: MAIN/LAUNCHER `<queries>` intent, READ_MEDIA_* +
+  READ_EXTERNAL_STORAGE(maxSdk 32).
+
+## Current release highlights (3.2)
+
+- **Requested actions actually play (bug fix).** `_syncStateClip(cancel)` used
+  to let the *speaking/thinking* state change of the same reply cancel any
+  clip action (`setState`, `speak()`, `audioFrame()`, `stopSpeak()` all
+  force-synced the state clip), so "dance" answered "Dancing for you." while
+  the talking clip took over; only autonomous actions (no state change
+  after them) were visible. `_syncStateClip` now returns early while a clip
+  performance (`_clipActionUntil > _t`) or a pose action (`_action`) is
+  active; `_update` re-syncs on expiry and explicit `idle`/stop still stops
+  her. Regression-covered in `tools/uitest/cameratest.cjs` (fake-mixer
+  sequence: doAction dance → speaking → speak → audioFrame → thinking →
+  stopSpeak, dance survives; `[dance]` typed with brackets also triggers
+  the fast action).
+- **Free camera (3.1).** Drag empty stage to orbit (grab-style), two-finger
+  pinch/drag or mouse wheel to zoom, double-tap empty stage to reset;
+  spoken `orbit_*`/`camera_*`/`zoom_*` actions; gaze target follows the
+  camera azimuth. Dragging her body still walks her; tapping her still
+  reacts. Default framing unchanged until the camera is actually moved.
+- **xAI Grok brain (3.1).** New `xai` provider (`https://api.x.ai/v1/chat/completions`,
+  default `grok-4.20-0309-non-reasoning`, vision on Grok-4 models) in the
+  auto-fallback chain after Groq/Gemini; card/onboarding/routing are
+  data-driven from `PROVIDERS`. Groq Cloud remains the free option.
 
 ## Current release highlights (3.0)
 

@@ -109,17 +109,17 @@ server.listen(0, '127.0.0.1', async () => {
   await wait(120);
   const thinking = {
     state: state(),
-    stopShown: !$('btnStop').hidden,
+    stopShown: $('btnSend').classList.contains('is-stop') && !$('btnStop'),
     typingShown: !$('typing').hidden,
     requests: calls.httpStart.length
   };
 
-  // 2) STOP must abort the request and leave no late answer.
-  $('btnStop').click();
+  // 2) Integrated STOP (on #btnSend) must abort the request and leave no late answer.
+  $('btnSend').click();
   await wait(250);
   const stopped = {
     state: state(),
-    stopHidden: $('btnStop').hidden,
+    stopHidden: !$('btnSend').classList.contains('is-stop'),
     typingHidden: $('typing').hidden,
     aborts: calls.aborts.length,
     speakCalls: calls.speak.length,
@@ -145,7 +145,7 @@ server.listen(0, '127.0.0.1', async () => {
     state: state(),
     requests: calls.httpStart.length,
     reply: (w.document.querySelector('.msg.bot:last-of-type .bubble') || {}).textContent || '',
-    stopHidden: $('btnStop').hidden
+    stopHidden: !$('btnSend').classList.contains('is-stop')
   };
 
   // 5) Notification STOP also cancels a stalled turn.
@@ -157,7 +157,7 @@ server.listen(0, '127.0.0.1', async () => {
   const notifyStop = {
     state: state(),
     aborts: calls.aborts.length - beforeNotify,
-    stopHidden: $('btnStop').hidden,
+    stopHidden: !$('btnSend').classList.contains('is-stop'),
     typingHidden: $('typing').hidden
   };
 
@@ -170,7 +170,7 @@ server.listen(0, '127.0.0.1', async () => {
   const barge = {
     state: state(),
     aborts: calls.aborts.length - beforeBarge,
-    micListening: $('btnMic').classList.contains('listening'),
+    micListening: $('btnVoice').classList.contains('listening'),
     typingHidden: $('typing').hidden
   };
 

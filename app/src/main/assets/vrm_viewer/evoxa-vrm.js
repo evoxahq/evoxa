@@ -16,33 +16,27 @@
 
   var T = window.THREE;
   var V = window.THREE_VRM;
-  var SCRIPT_DIR = '';
-  try {
-    var cs = (document && document.currentScript) || null;
-    if (cs && cs.src) SCRIPT_DIR = cs.src.replace(/[^/]*$/, '');
-  } catch (e) { }
-  var CLIP_BASE = SCRIPT_DIR ? (SCRIPT_DIR + 'animations/') : 'vrm_viewer/animations/';
   var MODEL = window.EVOXA_AVATAR_MODEL || 'avatar.vrm';
   var DEG = Math.PI / 180;
 
   var ACCENTS = {
-    cyan: 0x22d3ee,
-    violet: 0xa78bfa,
+    cyan: 0x6a8dff,
+    violet: 0x8b5cf6,
     emerald: 0x34d399,
-    amber: 0xfbbf24,
-    rose: 0xfb7185
+    amber: 0xf0b34a,
+    rose: 0xf472b6
   };
 
   // Emotion presets. The uploaded VRM is VRM 0.x, whose groups three-vrm
   // exposes as happy / relaxed / angry / sad / Surprised / aa / ih / ou / ee /
   // oh / blink. Unknown groups are simply ignored.
   var EMOTIONS = {
-    happy:    { happy: 0.58, relaxed: 0.14 },
-    thinking: { relaxed: 0.12, angry: 0.10 },
-    surprised:{ Surprised: 0.82, happy: 0.08 },
-    playful:  { happy: 0.48, relaxed: 0.22 },
+    happy:    { happy: 0.55 },
+    thinking: { angry: 0.10 },
+    surprised:{ Surprised: 0.82, happy: 0.06 },
+    playful:  { happy: 0.38 },
     serious:  { angry: 0.24 },
-    neutral:  { happy: 0.05 }
+    neutral:  {}
   };
 
   var VISEME = {
@@ -55,133 +49,54 @@
   };
 
   var MOUTH = ['aa', 'ih', 'ou', 'ee', 'oh'];
+  // Which viseme owns each phoneme's closure (bilabials shut both lips).
+  var CLOSER = { a: 'aa', e: 'ee', i: 'ih', o: 'oh', u: 'ou', y: 'ih' };
   var FACE = ['happy', 'relaxed', 'angry', 'sad', 'Surprised'];
-
-  // ------------------------------------------------------------------ actions
-  // A small procedural performance library. Every clip is additive on top of
-  // the base stance, so the same rig can dance, sleep, kiss, sit, jump, spin
-  // and react without baked animations.
-  var ACTION_ALIASES = {
-    hi: 'wave', hello: 'wave', greet: 'wave', greeting: 'wave', waving: 'wave',
-    blowkiss: 'blow_kiss', 'blow-kiss': 'blow_kiss', kiss: 'kiss', kissing: 'kiss',
-    hug: 'hug', cuddle: 'hug', embrace: 'hug',
-    sleep: 'sleep', sleeping: 'sleep', go_to_sleep: 'sleep', rest: 'sleep',
-    doze: 'sleep', nap: 'sleep', wake: 'wake', wakeup: 'wake', wake_up: 'wake',
-    awake: 'wake', dance: 'dance', dancing: 'dance', party: 'dance',
-    sit: 'sit', sit_down: 'sit', take_a_seat: 'sit',
-    stand: 'stand', stand_up: 'stand', jump: 'jump', hop: 'jump', leap: 'jump',
-    spin: 'spin', twirl: 'spin', turn_around: 'spin',
-    bow: 'bow', clap: 'clap', applause: 'clap', stretch: 'stretch',
-    laugh: 'laugh', giggle: 'laugh', cry: 'cry', sad: 'cry', sob: 'cry',
-    angry: 'angry', stomp: 'angry', shy: 'shy', cover_face: 'cover_face',
-    hide: 'cover_face', heart: 'heart_hands', heart_hands: 'heart_hands',
-    love: 'heart_hands', peace: 'peace', victory: 'peace', salute: 'salute',
-    pray: 'pray', please: 'pray', think: 'think', thinking: 'think',
-    look_around: 'look_around', look: 'look_around', yawn: 'yawn',
-    sneeze: 'sneeze', sing: 'sing', singing: 'sing', walk: 'walk',
-    walking: 'walk', run: 'run', running: 'run', nod: 'nod',
-    shake_head: 'shake_head', shake: 'shake_head', no: 'shake_head',
-    point: 'point', shrug: 'shrug', lean: 'lean', hip_sway: 'hip_sway',
-    fix_hair: 'fix_hair', hair: 'fix_hair', talk: 'talk', idle: 'idle',
-    stop: 'idle', reset: 'idle'
-  };
-
-  var ACTION_DUR = {
-    wave: 2.2, nod: 1.0, shake_head: 1.4, dance: 8.0, kiss: 2.8,
-    blow_kiss: 3.0, hug: 2.6, wake: 2.4, stand: 1.6, sit: 3.0, jump: 1.4,
-    spin: 1.9, bow: 2.0, clap: 3.0, stretch: 2.8, laugh: 3.0, cry: 3.4,
-    angry: 2.2, shy: 3.0, cover_face: 2.5, heart_hands: 3.0, peace: 2.2,
-    salute: 1.8, pray: 2.5, think: 3.0, look_around: 3.2, yawn: 2.8,
-    sneeze: 1.6, sing: 4.0, walk: 4.0, run: 3.0, point: 2.0, shrug: 2.0,
-    lean: 2.0, hip_sway: 3.0, fix_hair: 2.2, talk: 2.4
-  };
-
-  var ACTION_EXPR = {
-    sleep: { relaxed: 0.30 },
-    kiss: { happy: 0.34, relaxed: 0.12 },
-    blow_kiss: { happy: 0.46, relaxed: 0.14 },
-    laugh: { happy: 0.78, relaxed: 0.18 },
-    cry: { sad: 0.72 },
-    angry: { angry: 0.68 },
-    shy: { happy: 0.48, relaxed: 0.28 },
-    hug: { happy: 0.52, relaxed: 0.14 },
-    heart_hands: { happy: 0.62, relaxed: 0.16 },
-    yawn: { relaxed: 0.24 },
-    sneeze: { Surprised: 0.35 },
-    peace: { happy: 0.52 },
-    salute: { serious: 0.18, happy: 0.24 },
-    pray: { relaxed: 0.26 },
-    sing: { happy: 0.42 },
-    dance: { happy: 0.58 },
-    shy_peak: { happy: 0.7 }
-  };
-
-  var ACTION_BLINK = { sleep: 1.0, kiss: 0.78, blow_kiss: 0.62, sneeze: 1.0, cry: 0.12 };
-
-  // ------------------------------------------------------- motion clips
-  // Real humanoid skeletal animation (.vrma) bundled in vrm_viewer/animations
-  // and retargeted onto this rig at load. State clips (idle/thinking/talking)
-  // cross-fade through an AnimationMixer; one-shot actions (wave/dance/clap…)
-  // use the same mixer. Everything else stays on the calibrated pose layer,
-  // blended over the clip pose by the action envelope.
-  var CLIP_FILES = {
-    idle: 'idle.vrma', thinking: 'thinking.vrma', talking: 'talking.vrma',
-    greeting: 'greeting.vrma', dance: 'dance.vrma', clap: 'clap.vrma',
-    sleepy: 'sleepy.vrma', stretch: 'stretch.vrma', walk: 'walk.vrma'
-  };
-  var CLIP_ACTIONS = {
-    wave: 'greeting', greeting: 'greeting', dance: 'dance', clap: 'clap',
-    stretch: 'stretch', yawn: 'sleepy', sleepy: 'sleepy', walk: 'walk',
-    run: 'walk', think: 'thinking', talk: 'talking', talking: 'talking'
-  };
-  var CLIP_DUR = { greeting: 3.6, dance: 11.0, clap: 3.2, stretch: 3.4, sleepy: 3.2, walk: 7.0, thinking: 3.2, talking: 3.2 };
-  var STATE_CLIP = { thinking: 'thinking', responding: 'thinking', speaking: 'talking' };
-
-  var AUTO_ACTIONS = [
-    'look_around', 'look_around', 'stretch', 'stretch', 'fix_hair', 'fix_hair',
-    'hip_sway', 'hip_sway', 'wave', 'wave', 'heart_hands', 'peace', 'clap',
-    'dance', 'blow_kiss', 'laugh', 'shy', 'sing', 'shrug', 'think', 'yawn',
-    'sneeze', 'hug', 'bow'
-  ];
-
-  function normalizeAction(name) {
-    var n = String(name || '').toLowerCase().trim()
-      .replace(/[\s-]+/g, '_').replace(/[^a-z_]/g, '');
-    return ACTION_ALIASES[n] || n;
-  }
 
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function damp(a, b, k, dt) { return lerp(a, b, 1 - Math.exp(-k * dt)); }
   function smooth(v) { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }
 
-  function speechSequence(text) {
+  // ------------------------------------------------------- speech (4.6.2)
+  // Written from scratch for this build: a syllable sequencer with real
+  // mouth closure between syllables, and phrase/stress envelopes that drive
+  // the speaking motion. No clips, no old pose code.
+  var VOWEL_CLASS = { a: 'a', e: 'e', i: 'i', o: 'o', u: 'u', y: 'i' };
+  var PAUSE_MS = { '.': 300, '!': 300, '?': 320, ',': 180, ';': 180, ':': 180, '-': 90 };
+
+  function speechTimeline(text) {
     var clean = String(text || '')
       .replace(/https?:\/\/\S+/g, ' link ')
       .replace(/[^\w\s.,!?;:'-]/g, ' ');
-    var seq = [];
+    var tokens = [];
     var at = 0;
     var words = clean.split(/\s+/);
-    for (var w = 0; w < words.length && seq.length < 900; w++) {
-      var word = words[w].toLowerCase();
-      if (!word) continue;
-      var syl = word.match(/[^aeiouy]*[aeiouy]+[^aeiouy]*/g) || [word];
-      for (var s = 0; s < syl.length; s++) {
-        var chunk = syl[s];
-        var vowel = (chunk.match(/[aeiouy]/) || ['a'])[0];
-        var vm = VISEME[vowel] || { aa: 0.75 };
-        var dur = clamp(76 + chunk.length * 18, 84, 190);
-        if (/^[mbp]/.test(chunk)) {
-          seq.push({ at: at, dur: 42, v: null, open: 0.02, close: 1 });
-          at += 42;
+    for (var w = 0; w < words.length && tokens.length < 1200; w++) {
+      var word = words[w];
+      var bare = word.replace(/[.,!?;:]+$/, '').toLowerCase();
+      if (bare) {
+        var groups = bare.match(/[^aeiouy]*[aeiouy]+(?:[^aeiouy]*$)?/g) || [bare];
+        for (var g = 0; g < groups.length; g++) {
+          var chunk = groups[g];
+          var vowel = (chunk.match(/[aeiouy]/) || ['a'])[0];
+          var vis = VOWEL_CLASS[vowel] || 'a';
+          var stress = g === 0 ? 1 : 0.6;
+          if (/^[mbp]/.test(chunk)) {
+            tokens.push({ t: 'close', at: at, dur: 60, stress: stress });
+            at += 60;
+          }
+          var dur = clamp(110 + chunk.length * 14, 120, 210) / stress;
+          tokens.push({ t: 'v', at: at, dur: dur, v: vis, stress: stress });
+          at += dur;
         }
-        seq.push({ at: at, dur: dur, v: vm, open: 1 });
-        at += dur;
       }
-      at += /[.!?]$/.test(word) ? 260 : (/[,;:]$/.test(word) ? 170 : 76);
+      var punct = (word.match(/[.,!?;:-]+$/) || [''])[0];
+      if (punct) at += PAUSE_MS[punct.charAt(0)] || 120;
+      else at += 70;
     }
-    if (!seq.length) seq.push({ at: 0, dur: 180, v: { aa: 0.6 }, open: 0.6 });
-    return seq;
+    if (!tokens.length) tokens.push({ t: 'v', at: 0, dur: 180, v: 'a', stress: 1 });
+    return { tokens: tokens, duration: at + 150 };
   }
 
   function EvoxaAvatar(canvas) {
@@ -190,7 +105,7 @@
     this.ready = false;
     this.state = 'idle';
     this.emotion = 'neutral';
-    this.accent = 'cyan';
+    this.accent = 'violet';
     this.level = 0;
     this.onReady = null;
     this.onFallback = null;
@@ -199,6 +114,12 @@
     this._seq = [];
     this._si = 0;
     this._speechAt = 0;
+    this._timeline = null;
+    this._sayStart = 0;
+    this._sayDur = 0;
+    this._breathClock = 0;
+    this._nodOffset = 0;
+    this._nodVel = 0;
     this._audioDriven = false;
     this._lastAudioAt = 0;
     this._a = { rms: 0, low: 0, mid: 0, high: 0 };
@@ -207,22 +128,30 @@
     this._blinkAt = 0;
     this._blinkStart = -1;
     this._secondBlink = 0;
-    this._gesture = '';
-    this._gestureAt = 0;
-    this._action = null;
-    this._actionStart = 0;
-    this._actionDur = 0;
-    this._actionIntensity = 1;
-    this._nextAutoAt = 0;
-    this._nextSpeakGestureAt = 0;
-    this.mixer = null;
-    this._clips = {};
-    this._clipActions = {};
-    this._activeClipAction = null;
-    this._activeClipKey = '';
-    this._clipActionUntil = 0;
     this._hipsRestPos = null;
-    this._sleeping = false;
+    this._hipsRestWorldY = 0.78;
+    this._stage = { x: 0, y: 0, z: 0, yaw: 0 };
+    this._stageT = { x: 0, y: 0, z: 0, yaw: 0 };
+    this._shotScale = 1;
+    this._shotTarget = 1;
+    this._shotDist = 0;
+    this._shotCY = 0;
+    // Free camera: yaw/pitch (radians) + distance scale around her, damped
+    // toward the targets. All zero/1.0 is the original fixed framing.
+    this._camYaw = 0;
+    this._camPitch = 0;
+    this._camScale = 1;
+    this._camYawT = 0;
+    this._camPitchT = 0;
+    this._camScaleT = 1;
+    this._fullBody = false;
+    this._renderZoom = 1;
+    this._dprCur = 0;
+    this._frameEma = 16;
+    this._dprFrames = 0;
+    this._dprGood = 0;
+    this._poseScene = { dx: 0, dy: 0, spin: 0, roll: 0 };
+    this._reactAt = -9;
     this._autoEnabled = true;
     this._baseSceneY = 0;
     this._baseSceneRotY = Math.PI;
@@ -262,7 +191,8 @@
     // MToon already does its own toon ramp. Any filmic tone mapping blows
     // the cel colours out to white, so keep the palette untouched.
     this.renderer.toneMapping = T.NoToneMapping;
-    this.maxDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    this.maxDpr = Math.min(window.devicePixelRatio || 1, 3);
+    this._dprCur = this.maxDpr;
 
     var scene = this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(28, 1, 0.05, 20);
@@ -380,6 +310,12 @@
       chest.updateWorldMatrix(true, false);
       this._chestY = chest.getWorldPosition(new T.Vector3()).y;
     }
+    var hipsB = this._bone('hips');
+    if (hipsB) {
+      hipsB.updateWorldMatrix(true, false);
+      this._hipsRestWorldY = hipsB.getWorldPosition(new T.Vector3()).y;
+    }
+    this._buildMorphDriver();
     if (vrm.lookAt) {
       this._look = new T.Object3D();
       this._look.position.set(0, this._headY, 2.2);
@@ -387,15 +323,14 @@
       try { vrm.lookAt.target = this._look; } catch (e) { }
     }
     this._baseSceneY = vrm.scene.position.y;
+    this._baseSceneX = vrm.scene.position.x;
+    this._baseSceneZ = vrm.scene.position.z;
     this._baseSceneRotY = vrm.scene.rotation.y;
-    this._nextAutoAt = performance.now() + 10000 + Math.random() * 8000;
-    this._nextBlink = performance.now() + 2500 + Math.random() * 3000;
     this.resize();
     this.ready = true;
     this.ok = true;
     if (this._timer) clearTimeout(this._timer);
     if (typeof this.onReady === 'function') this.onReady();
-    this._loadClips();
     this.setState(this.state);
   };
 
@@ -413,6 +348,13 @@
     });
     var hips = this._bone('hips');
     if (hips) this._hipsRestPos = hips.position.clone();
+    if (hips) {
+      try {
+        var hp = new T.Vector3();
+        hips.getWorldPosition(hp);
+        this._hipsRestWorldY = hp.y;
+      } catch (e) { }
+    }
   };
 
   EvoxaAvatar.prototype._rest = function () {
@@ -422,11 +364,9 @@
     }
   };
 
-  // ------------------------------------------------------------ motion clips
-  // The skeleton is driven by an AnimationMixer playing real humanoid
-  // .vrma clips, retargeted below. The calibrated pose library (hug, kiss,
-  // bow…) still exists, but now blends OVER the clip pose instead of
-  // replacing her body with sine-wave math every frame.
+  // ------------------------------------------------------------ skeleton
+  // No motion clips remain (4.5): bones rest at bind pose every frame via
+  // _rest()/_hipsReset() in _update; only face/gaze motion is driven.
 
   EvoxaAvatar.prototype._hipsReset = function () {
     var h = this._bone('hips');
@@ -445,325 +385,86 @@
       'leftFoot', 'rightFoot', 'leftToes', 'rightToes'];
   };
 
-  EvoxaAvatar.prototype._snapPose = function () {
-    var snap = { q: {} };
-    var names = this._allBoneNames();
-    for (var i = 0; i < names.length; i++) {
-      var b = this._bone(names[i]);
-      if (b) snap.q[names[i]] = b.quaternion.clone();
-    }
-    var h = this._bone('hips');
-    snap.hips = h ? h.position.clone() : null;
-    return snap;
-  };
+  // ------------------------------------------------------- stage & touch
+  // She is not pinned to a stage box: the rig can travel across the screen
+  // (walk/run locomotion), turn, sit on a chat bubble, and react to being
+  // touched or dragged. _stage is the damped current offset, _stageT the
+  // target; the scene transform is composed once per frame in _update.
 
-  EvoxaAvatar.prototype._restorePose = function (snap) {
-    if (!snap) return;
-    for (var n in snap.q) {
-      var b = this._bone(n);
-      if (b) b.quaternion.copy(snap.q[n]);
-    }
-    var h = this._bone('hips');
-    if (h && snap.hips) h.position.copy(snap.hips);
-  };
-
-  // Map a source-rig node name to a VRM humanoid bone name. Handles VRMA
-  // files (via their own VRMC_vrm_animation table, tried first by the
-  // caller), Unity/Mixamo names, J_Bip names and shorthand rigs.
-  EvoxaAvatar.prototype._canonBone = function (raw) {
-    var s = String(raw).toLowerCase().replace(/^normalized_/, '');
-    var side = '';
-    if (s.indexOf('j_bip_l_') === 0) { side = 'left'; s = s.slice(8); }
-    else if (s.indexOf('j_bip_r_') === 0) { side = 'right'; s = s.slice(8); }
-    else if (s.indexOf('j_bip_c_') === 0) { s = s.slice(8); }
-    s = s.replace(/^mixamorig/, '').replace(/[^a-z0-9]/g, '');
-    var direct = {
-      hips: 'hips', root: 'hips', spine: 'spine', chest: 'chest',
-      upperchest: 'upperChest', neck: 'neck', head: 'head',
-      shoulder: 'Shoulder', upperarm: 'UpperArm', uparm: 'UpperArm',
-      lowerarm: 'LowerArm', lowarm: 'LowerArm', forearm: 'LowerArm',
-      arm: 'UpperArm', hand: 'Hand', upperleg: 'UpperLeg', upleg: 'UpperLeg',
-      lowerleg: 'LowerLeg', lowleg: 'LowerLeg', leg: 'LowerLeg',
-      foot: 'Foot', toes: 'Toes', toebase: 'Toes'
-    };
-    var tor = { torso1: 'spine', torso2: 'chest', torso3: 'upperChest', torso4: 'upperChest', neck1: 'neck', neck2: 'head' };
-    if (side) {
-      var fm = s.match(/^(thumb|index|middle|ring|little)([123])$/);
-      if (fm) {
-        return side + fm[1][0].toUpperCase() + fm[1].slice(1) +
-          ['Proximal', 'Intermediate', 'Distal'][+fm[2] - 1];
-      }
-      var p = direct[s];
-      return p ? (side + p) : null;
-    }
-    if (tor[s]) return tor[s];
-    var m = s.match(/^(left|right)(.*)$/);
-    if (m) { var p2 = direct[m[2]]; if (p2) return m[1] + p2; }
-    if (s[0] === 'l' || s[0] === 'r') {
-      var p3 = direct[s.slice(1)];
-      if (p3) return (s[0] === 'l' ? 'left' : 'right') + p3;
-    }
-    return direct[s] || null;
-  };
-
-  // World-delta retarget: sample the source clip, express every bone's
-  // motion as a world-space delta from its own bind pose, and replay that
-  // delta on this rig's bind pose. Frame-independent, so Mixamo, Unity and
-  // VRMA exports all land correctly (with a 180° facing correction when
-  // the source character faces the opposite way).
-  EvoxaAvatar.prototype._bakeClip = function (gltf) {
+  EvoxaAvatar.prototype.avatarBox = function () {
     var self = this;
-    var T = window.THREE;
-    var src = gltf && gltf.animations && gltf.animations[0];
-    if (!src || !src.tracks || !src.tracks.length) return null;
-    var extMap = {};
     try {
-      var ext = gltf.parser && gltf.parser.json &&
-        gltf.parser.json.extensions && gltf.parser.json.extensions.VRMC_vrm_animation;
-      if (ext && ext.humanoid && ext.humanoid.humanBones) {
-        var nodes = gltf.parser.json.nodes || [];
-        for (var bn0 in ext.humanoid.humanBones) {
-          var nd = ext.humanoid.humanBones[bn0].node;
-          if (nd != null && nodes[nd]) extMap[nodes[nd].name] = bn0;
-        }
-      }
-    } catch (e) { }
-    var dstBySrc = {};
-    var boneOrder = [];
-    for (var ti = 0; ti < src.tracks.length; ti++) {
-      var tname = src.tracks[ti].name || '';
-      var dot = tname.lastIndexOf('.');
-      if (dot < 0) continue;
-      var nodeName = tname.slice(0, dot);
-      var bone = extMap[nodeName] || this._canonBone(nodeName);
-      if (!bone || dstBySrc[bone] || !this._bone(bone)) continue;
-      dstBySrc[bone] = nodeName;
-      boneOrder.push(bone);
-    }
-    if (!boneOrder.length) return null;
-    var srcScene = gltf.scene;
-    srcScene.updateMatrixWorld(true);
-    var srcNodes = {}, srcRestQ = {}, srcBindHipsPos = new T.Vector3();
-    for (var bi = 0; bi < boneOrder.length; bi++) {
-      var bn = boneOrder[bi];
-      var sn = srcScene.getObjectByName(dstBySrc[bn]);
-      if (!sn) continue;
-      srcNodes[bn] = sn;
-      srcRestQ[bn] = sn.getWorldQuaternion(new T.Quaternion());
-      if (bn === 'hips') sn.getWorldPosition(srcBindHipsPos);
-    }
-    var saved = this._snapPose();
-    var clip = null;
-    try {
-      this._rest();
-      this._hipsReset();
-      this.vrm.scene.updateMatrixWorld(true);
-      var dstNodes = {}, dstRestQ = {};
-      var dstHips = this._bone('hips');
-      var dstRestHipsPos = dstHips.getWorldPosition(new T.Vector3());
-      var dstRestHipsLocal = dstHips.position.clone();
-      for (var di = 0; di < boneOrder.length; di++) {
-        var dbn = boneOrder[di];
-        var dn0 = this._bone(dbn);
-        if (!dn0 || !srcNodes[dbn]) continue;
-        dstNodes[dbn] = dn0;
-        dstRestQ[dbn] = dn0.getWorldQuaternion(new T.Quaternion());
-      }
-      var usable = boneOrder.filter(function (b) { return dstNodes[b] && srcNodes[b]; });
-      usable.sort(function (x, y) {
-        var depth = function (b) {
-          var d = 0, n = dstNodes[b];
-          while (n && n.parent) { d++; n = n.parent; }
-          return d;
-        };
-        return depth(x) - depth(y);
-      });
-      var fwdOf = function (nodesByBone) {
-        var pos = function (n) {
-          var v = new T.Vector3();
-          nodesByBone[n].getWorldPosition(v);
-          return v;
-        };
-        var right = pos('rightShoulder').sub(pos('leftShoulder'));
-        var up = pos('head').sub(pos('hips'));
-        var f = new T.Vector3().crossVectors(up, right);
-        return f.lengthSq() > 1e-8 ? f.normalize() : new T.Vector3(0, 0, 1);
+      var head = this._bone('head'), hips = this._bone('hips');
+      if (!head || !hips || !this.camera) return null;
+      var proj = function (node, dy) {
+        var v = new T.Vector3();
+        node.getWorldPosition(v);
+        v.y += dy || 0;
+        v.project(self.camera);
+        return { x: v.x * 0.5 + 0.5, y: 0.5 - v.y * 0.5 };
       };
-      var flip = false;
-      if (srcNodes.hips && srcNodes.leftShoulder && srcNodes.rightShoulder && srcNodes.head &&
-          dstNodes.hips && dstNodes.leftShoulder && dstNodes.rightShoulder && dstNodes.head) {
-        flip = fwdOf(srcNodes).dot(fwdOf(dstNodes)) < 0;
+      var hp = proj(head, 0.24), bp = proj(hips, -0.08);
+      var hw = 0.3;
+      var sl = this._bone('leftShoulder'), sr = this._bone('rightShoulder');
+      if (sl && sr) {
+        var a1 = proj(sl, 0), a2 = proj(sr, 0);
+        hw = Math.max(0.1, Math.abs(a2.x - a1.x) * 0.8);
       }
-      var R = flip ? new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.PI) : new T.Quaternion();
-      var Rinv = R.clone().invert();
-      var srcMixer = new T.AnimationMixer(srcScene);
-      var srcAct = srcMixer.clipAction(src);
-      srcAct.play();
-      var srcFirstHipsPos = null;
-      if (srcNodes.hips) {
-        srcMixer.setTime(0);
-        srcScene.updateMatrixWorld(true);
-        srcFirstHipsPos = srcNodes.hips.getWorldPosition(new T.Vector3());
-      }
-      var scaleDenom = Math.abs(srcBindHipsPos.y) > 1e-4 ? Math.abs(srcBindHipsPos.y)
-        : (srcFirstHipsPos && Math.abs(srcFirstHipsPos.y) > 1e-4 ? Math.abs(srcFirstHipsPos.y) : 1);
-      var scale = dstRestHipsPos.y / scaleDenom;
-      var dur = src.duration;
-      var dt = dur > 8 ? 1 / 20 : 1 / 30;
-      var steps = Math.max(2, Math.round(dur / dt) + 1);
-      var times = new Float32Array(steps);
-      var store = {};
-      usable.forEach(function (b) { store[b] = new Float32Array(steps * 4); });
-      var hipsStore = new Float32Array(steps * 3);
-      var q1 = new T.Quaternion(), q2 = new T.Quaternion(),
-        q3 = new T.Quaternion(), q4 = new T.Quaternion();
-      var v1 = new T.Vector3(), v2 = new T.Vector3();
-      for (var stp = 0; stp < steps; stp++) {
-        var tm = Math.min(dur, stp * dt);
-        times[stp] = tm;
-        srcMixer.setTime(tm);
-        srcScene.updateMatrixWorld(true);
-        if (srcNodes.hips && srcFirstHipsPos) {
-          srcNodes.hips.getWorldPosition(v1);
-          v2.copy(v1).sub(srcFirstHipsPos).multiplyScalar(scale);
-          if (flip) { v2.x *= -1; v2.z *= -1; }
-          hipsStore[stp * 3] = dstRestHipsLocal.x + v2.x;
-          hipsStore[stp * 3 + 1] = dstRestHipsLocal.y + v2.y;
-          hipsStore[stp * 3 + 2] = dstRestHipsLocal.z + v2.z;
-          dstHips.position.set(hipsStore[stp * 3], hipsStore[stp * 3 + 1], hipsStore[stp * 3 + 2]);
-        }
-        for (var ui = 0; ui < usable.length; ui++) {
-          var ub = usable[ui];
-          var sn2 = srcNodes[ub], dn2 = dstNodes[ub];
-          sn2.getWorldQuaternion(q1);
-          q2.copy(q1).multiply(q3.copy(srcRestQ[ub]).invert());
-          if (flip) { q4.copy(R).multiply(q2).multiply(Rinv); q2.copy(q4); }
-          q1.copy(q2).multiply(dstRestQ[ub]);
-          dn2.parent.updateWorldMatrix(true, false);
-          dn2.parent.getWorldQuaternion(q3);
-          q4.copy(q3).invert().multiply(q1);
-          dn2.quaternion.copy(q4);
-          dn2.updateWorldMatrix(false, true);
-          store[ub][stp * 4] = q4.x;
-          store[ub][stp * 4 + 1] = q4.y;
-          store[ub][stp * 4 + 2] = q4.z;
-          store[ub][stp * 4 + 3] = q4.w;
-        }
-      }
-      srcMixer.stopAllAction();
-      var tracks = [];
-      for (var ui2 = 0; ui2 < usable.length; ui2++) {
-        if (usable[ui2] === 'hips' && srcNodes.hips) {
-          tracks.push(new T.VectorKeyframeTrack(dstNodes['hips'].name + '.position', times, hipsStore));
-        }
-        tracks.push(new T.QuaternionKeyframeTrack(dstNodes[usable[ui2]].name + '.quaternion', times, store[usable[ui2]]));
-      }
-      clip = new T.AnimationClip(src.name || 'clip', dur, tracks);
-    } catch (e) { clip = null; }
-    this._restorePose(saved);
-    return clip;
+      var cx = (hp.x + bp.x) / 2;
+      return {
+        cx: cx,
+        top: Math.min(hp.y, bp.y),
+        bottom: Math.max(hp.y, bp.y),
+        halfW: hw
+      };
+    } catch (e) { return null; }
   };
 
-  EvoxaAvatar.prototype._loadClips = function () {
-    var self = this;
-    if (!window.THREE || !window.THREE.AnimationMixer || !window.GLTFLoader) return;
-    var order = ['idle', 'thinking', 'talking', 'greeting', 'clap', 'sleepy', 'stretch', 'walk', 'dance'];
-    var i = 0;
-    var loader = null;
-    try { loader = new window.GLTFLoader(); } catch (e) { return; }
-    var next = function () {
-      if (self._disposed || i >= order.length) return;
-      var key = order[i++];
-      var url = CLIP_BASE + (CLIP_FILES[key] || (key + '.vrma'));
-      var done = function () { setTimeout(next, 0); };
-      try {
-        loader.load(url, function (gltf) {
-          try {
-            var clip = self._bakeClip(gltf);
-            if (clip) {
-              self._clips[key] = clip;
-              if (!self.mixer) {
-                try { self.mixer = new window.THREE.AnimationMixer(self.vrm.scene); } catch (e) { }
-              }
-              if (self.mixer && !self._activeClipAction) self._syncStateClip(false);
-            }
-          } catch (e) { }
-          done();
-        }, undefined, function () { done(); });
-      } catch (e) { done(); }
-    };
-    next();
+  // ---------------------------------------------------------- free camera
+  // Manual viewer control only (drag/pinch/wheel from the touch layer):
+  // orbit/zoom/reset around her. Not an action — she does not move.
+  EvoxaAvatar.prototype.orbitBy = function (dx, dy, w, h) {
+    var width = Math.max(1, Number(w) || 320);
+    var height = Math.max(1, Number(h) || 300);
+    this._camYawT = clamp((this._camYawT || 0) - (Number(dx) || 0) / width * Math.PI * 1.15, -Math.PI, Math.PI);
+    this._camPitchT = clamp((this._camPitchT || 0) + (Number(dy) || 0) / height * 0.9, -0.22, 0.72);
   };
 
-  EvoxaAvatar.prototype._clipActionFor = function (key) {
-    if (!this.mixer || !this._clips[key]) return null;
-    var act = this._clipActions[key];
-    if (!act) {
-      act = this.mixer.clipAction(this._clips[key]);
-      this._clipActions[key] = act;
-    }
-    return act;
+  EvoxaAvatar.prototype.zoomBy = function (factor) {
+    var f = Number(factor);
+    if (!(f > 0)) return;
+    this._camScaleT = clamp((this._camScaleT || 1) * f, 0.45, 2.4);
   };
 
-  EvoxaAvatar.prototype._playClip = function (key, fade, loop, rate) {
-    var act = this._clipActionFor(key);
-    if (!act) return false;
-    fade = (fade == null ? 0.45 : fade);
-    var cur = this._activeClipAction;
-    act.reset();
-    act.enabled = true;
-    act.setEffectiveWeight(1);
-    act.setEffectiveTimeScale(rate || 1);
-    act.setLoop(loop ? window.THREE.LoopRepeat : window.THREE.LoopOnce, loop ? Infinity : 0);
-    act.clampWhenFinished = !loop;
-    act.time = 0;
-    act.play();
-    if (cur && cur !== act) cur.crossFadeTo(act, fade, true);
-    else if (!cur) act.fadeIn(fade);
-    this._activeClipAction = act;
-    this._activeClipKey = key;
-    return true;
+  EvoxaAvatar.prototype.resetCamera = function () {
+    this._camYawT = 0;
+    this._camPitchT = 0;
+    this._camScaleT = 1;
   };
 
-  EvoxaAvatar.prototype._stateClipKey = function () {
-    return STATE_CLIP[this.state] || 'idle';
+  EvoxaAvatar.prototype._camIsFree = function () {
+    return Math.abs(this._camYawT || 0) > 0.015 ||
+      Math.abs(this._camPitchT || 0) > 0.015 ||
+      Math.abs((this._camScaleT || 1) - 1) > 0.015;
   };
 
-  EvoxaAvatar.prototype._syncStateClip = function (cancelAction) {
-    if (!this.mixer) return;
-    if (this._clipActionUntil > 0 && !cancelAction) return;
-    if (cancelAction) this._clipActionUntil = 0;
-    var want = this._stateClipKey();
-    if (want === this._activeClipKey && this._activeClipAction) return;
-    if (this._clips[want]) this._playClip(want, 0.45, true, 1);
-  };
-
-  // Blend the calibrated pose layer (currently written on the bones) back
-  // toward the clip pose by (1 - envelope), so pose actions ease in and out
-  // over the motion clip instead of snapping the skeleton.
-  EvoxaAvatar.prototype._blendPoseLayer = function (clipSnap) {
-    var env = clamp(this._actionEnv || 0, 0, 1);
-    if (!clipSnap || env <= 0.001 || env >= 0.999) return;
-    var names = this._allBoneNames();
-    for (var i = 0; i < names.length; i++) {
-      var cq = clipSnap.q[names[i]];
-      if (!cq) continue;
-      var b = this._bone(names[i]);
-      if (b) b.quaternion.slerp(cq, 1 - env);
-    }
-    var hips = this._bone('hips');
-    if (hips && clipSnap.hips) hips.position.lerp(clipSnap.hips, 1 - env);
-  };
-
-  EvoxaAvatar.prototype._poseStateLite = function (st, t) {
-    // Clip-driven states only borrow the attentive listening lean; idle,
-    // thinking and talking bodies come from the motion clips themselves.
-    if (st === 'listening' || st === 'wake') {
-      this._add('head', -0.035, -0.05, 0.105);
-      this._add('neck', -0.02, 0, 0.025);
-      this._add('spine', -0.025, 0, 0.01);
-      this._add('chest', 0, 0.02, 0);
-    }
+  EvoxaAvatar.prototype._applyCamera = function () {
+    if (!this.camera || !this._shotDist) return;
+    var cy = this._shotCY || 0;
+    var sg = this._stage || { x: 0, y: 0, z: 0 };
+    var free = this._camIsFree();
+    var tx = free ? (sg.x || 0) : 0;
+    var ty = cy + (free ? (sg.y || 0) : 0);
+    var tz = free ? (sg.z || 0) : 0;
+    var dist = this._shotDist * (this._shotScale || 1) * (this._camScale || 1);
+    var yaw = this._camYaw || 0;
+    var pitch = this._camPitch || 0;
+    var cp = Math.cos(pitch);
+    this.camera.position.set(
+      tx + Math.sin(yaw) * cp * dist,
+      ty + Math.sin(pitch) * dist,
+      tz + Math.cos(yaw) * cp * dist);
+    this.camera.lookAt(tx, ty, tz);
   };
 
   EvoxaAvatar.prototype._add = function (n, x, y, z) {
@@ -782,16 +483,6 @@
     if (z != null) b.rotation.z = z;
   };
 
-  // Blend the current (already posed) bone toward a target by k. Lets the
-  // procedural action library fade in and out without snapping the rig.
-  EvoxaAvatar.prototype._blend = function (n, x, y, z, k) {
-    var b = this._bone(n);
-    if (!b) return;
-    if (x != null) b.rotation.x = lerp(b.rotation.x, x, k);
-    if (y != null) b.rotation.y = lerp(b.rotation.y, y, k);
-    if (z != null) b.rotation.z = lerp(b.rotation.z, z, k);
-  };
-
   // -------------------------------------------------------------------- pose
 
   EvoxaAvatar.prototype._baseStance = function () {
@@ -803,402 +494,14 @@
     this._set('rightShoulder', 0, null, -0.03);
   };
 
-  EvoxaAvatar.prototype._poseState = function (st, t) {
-    if (st === 'listening' || st === 'wake') {
-      // Attentive forward lean and a ~6 degree head tilt.
-      this._add('head', -0.035, -0.05, 0.105);
-      this._add('neck', -0.02, 0, 0.025);
-      this._add('spine', -0.025, 0, 0.01);
-      this._add('chest', 0, 0.02, 0);
-    } else if (st === 'thinking' || st === 'responding') {
-      this._add('head', -0.06, 0.10, -0.07);
-      this._add('neck', -0.04, 0, 0);
-      this._set('rightUpperArm', -0.3, 1.0, -0.5);
-      this._set('rightLowerArm', 0, 1.6, 0.5);
-      this._set('rightHand', 0.1, null, 0.12);
-      this._set('leftUpperArm', 0.14, null, 1.08);
-    } else if (st === 'speaking') {
-      this._add('head', 0.01, 0.02, 0.015);
-    } else if (st === 'offline') {
-      this._add('head', 0.10, 0, 0);
-      this._add('neck', 0.05, 0, 0);
-      this._add('spine', 0.03, 0, 0);
-    }
-  };
-
-  EvoxaAvatar.prototype._poseEmotion = function (em, t) {
-    if (em === 'happy') {
-      this._add('head', -0.020, 0, 0.025);
-    } else if (em === 'thinking') {
-      this._add('head', -0.045, 0.08, -0.03);
-    } else if (em === 'surprised') {
-      this._add('head', -0.10, 0.02, 0);
-      this._add('neck', -0.04, 0, 0);
-      this._add('spine', -0.02, 0, 0);
-    } else if (em === 'playful') {
-      this._add('head', 0.015, 0.04, 0.085);
-    } else if (em === 'serious') {
-      this._add('head', 0.018, 0, 0);
-      this._add('neck', 0.012, 0, 0);
-    }
-  };
-
-  EvoxaAvatar.prototype._poseGesture = function (g, t, p) {
-    if (g === 'nod') {
-      this._add('head', Math.sin(p * Math.PI * 2) * 0.13, 0, 0);
-    } else if (g === 'wave') {
-      this._set('rightUpperArm', 0.05, null, 0.32);
-      this._set('rightLowerArm', 1.35, 1.32, 0);
-      this._add('rightLowerArm', 0, Math.sin(t * 10) * 0.24, 0);
-      this._add('rightHand', 0, Math.sin(t * 10 + 0.5) * 0.18, 0);
-      this._add('head', -0.03, 0, -0.05);
-    } else if (g === 'listen') {
-      this._set('rightUpperArm', 0.3, null, 0.5);
-      this._set('rightLowerArm', 1.2, 1.6, 0);
-      this._add('head', 0, 0, 0.05);
-    } else if (g === 'think') {
-      this._set('rightUpperArm', -0.3, 1.0, -0.5);
-      this._set('rightLowerArm', 0, 1.6, 0.5);
-      this._add('head', -0.08, 0.12, -0.08);
-    } else if (g === 'point') {
-      this._set('rightUpperArm', -0.55, null, -1.05);
-      this._set('rightLowerArm', -1.05, null, -0.15);
-      this._set('rightHand', 0, null, 0);
-    } else if (g === 'shrug') {
-      this._set('leftUpperArm', 0.2, null, 0.85);
-      this._set('rightUpperArm', 0.2, null, -0.85);
-      this._set('leftLowerArm', -0.9, null, 0.5);
-      this._set('rightLowerArm', -0.9, null, -0.5);
-      this._add('head', 0, 0, 0.08);
-    }
-  };
-
-  // ------------------------------------------------------- action library
-
-  /**
-   * Procedural full-body performances. These are intentionally additive on
-   * top of the stance so the same rig can dance, sleep, kiss, sit, jump, spin
-   * and react without baked animation files. Every action fades in and out and
-   * can be interrupted by any other action or conversation state.
-   */
-  EvoxaAvatar.prototype._poseAction = function (t) {
-    this._actionEnv = 0;
-    var w = this._action;
-    if (!w) return;
-    var name = w.name;
-    var elapsed = t - this._actionStart;
-    var p = w.hold ? clamp(elapsed / 1.4, 0, 1)
-      : clamp(elapsed / Math.max(0.6, this._actionDur), 0, 1);
-    if (!w.hold && p >= 1) { this._endAction(); return; }
-    var e = w.hold ? smooth(p) : smooth(p / 0.18) * (1 - smooth((p - 0.82) / 0.18));
-    e = clamp(e, 0, 1);
-    var k = e * this._actionIntensity;
-    this._actionEnv = e;
-    if (k <= 0.001) return;
-
-    var baseY = this._baseSceneY || 0;
-    var baseR = this._baseSceneRotY == null ? Math.PI : this._baseSceneRotY;
-    var beat = Math.sin(t * 5.2);
-    var beat2 = Math.sin(t * 5.2 + Math.PI);
-
-    if (name === 'wave') {
-      this._blend('rightUpperArm', 0.05, 0.18, 0.32, k);
-      this._blend('rightLowerArm', 1.35, 1.32, 0, k);
-      this._add('rightLowerArm', 0, Math.sin(t * 10) * 0.24 * k, 0);
-      this._add('rightHand', 0, Math.sin(t * 10 + 0.5) * 0.2 * k, 0);
-      this._add('head', -0.03 * k, 0, -0.05 * k);
-
-    } else if (name === 'nod') {
-      this._add('head', Math.sin(p * Math.PI * 2) * 0.16 * k, 0, 0);
-      this._add('neck', Math.sin(p * Math.PI * 2) * 0.04 * k, 0, 0);
-
-    } else if (name === 'shake_head') {
-      this._add('head', 0, Math.sin(p * Math.PI * 4) * 0.22 * k, 0);
-      this._add('neck', 0, Math.sin(p * Math.PI * 4) * 0.07 * k, 0);
-
-    } else if (name === 'dance') {
-      this._add('hips', 0, beat * 0.22 * k, beat * 0.10 * k);
-      this._add('spine', 0.02 * k, -beat * 0.12 * k, -beat * 0.10 * k);
-      this._add('chest', 0, beat2 * 0.10 * k, beat * 0.06 * k);
-      this._blend('leftUpperArm', -0.30, -0.30, -0.25 + beat * 0.50, k);
-      this._blend('rightUpperArm', -0.30, 0.30, 0.25 + beat * 0.50, k);
-      this._blend('leftLowerArm', 0.40, -0.80, -0.30, k);
-      this._blend('rightLowerArm', 0.40, 0.80, 0.30, k);
-      this._add('head', beat * 0.07 * k, beat * 0.13 * k, beat * 0.05 * k);
-      this._add('leftUpperLeg', beat * 0.10 * k, 0, 0);
-      this._add('rightUpperLeg', beat2 * 0.10 * k, 0, 0);
-      if (this.vrm) {
-        this.vrm.scene.position.y = baseY + Math.abs(beat) * 0.02 * k;
-        this.vrm.scene.rotation.y = baseR + beat * 0.04 * k;
-      }
-
-    } else if (name === 'sleep') {
-      this._blend('spine', -0.20, 0, 0.02, k);
-      this._blend('chest', -0.12, 0, 0.01, k);
-      this._blend('neck', -0.14, 0, 0.03, k);
-      this._blend('head', -0.34, 0.10, 0.10, k);
-      this._blend('leftUpperArm', 0.10, 0.20, 1.05, k);
-      this._blend('rightUpperArm', 0.10, -0.20, -1.05, k);
-      this._blend('leftLowerArm', -0.20, 0.20, 0.20, k);
-      this._blend('rightLowerArm', -0.20, -0.20, -0.20, k);
-      this._add('spine', Math.sin(t * 0.85) * 0.010 * k, 0, 0);
-      if (this.vrm) this.vrm.scene.position.y = baseY - 0.02 * k;
-
-    } else if (name === 'wake') {
-      var wk = k * Math.sin(clamp(p / 0.85, 0, 1) * Math.PI);
-      this._blend('leftUpperArm', -0.15, 0, -0.55, wk);
-      this._blend('rightUpperArm', -0.15, 0, 0.55, wk);
-      this._blend('leftLowerArm', 0, 0, 0, wk);
-      this._blend('rightLowerArm', 0, 0, 0, wk);
-      this._blend('spine', 0.08, 0, 0, wk);
-      this._blend('head', 0.18, 0, 0, wk);
-
-    } else if (name === 'kiss') {
-      this._blend('spine', 0.14, 0, 0, k);
-      this._blend('chest', 0.08, 0, 0, k);
-      this._blend('neck', 0.08, 0, 0, k);
-      this._blend('head', 0.10, 0.10, 0.22, k);
-      this._blend('rightUpperArm', -0.25, 0.50, -0.75, k);
-      this._blend('rightLowerArm', 0.60, 0.40, -0.20, k);
-      this._add('head', Math.sin(t * 2.4) * 0.008 * k, 0, 0);
-
-    } else if (name === 'blow_kiss') {
-      var reach = smooth(clamp((p - 0.22) / 0.28, 0, 1)) *
-        (1 - smooth(clamp((p - 0.70) / 0.30, 0, 1)));
-      this._blend('rightUpperArm', -0.40, 1.00, 0.10, k);
-      this._blend('rightLowerArm', 0.20, 1.60, 0.40, k);
-      this._blend('rightHand', 0.20, 0, 0, k);
-      this._add('rightUpperArm', -0.25 * reach * k, 0, 0.15 * reach * k);
-      this._add('rightLowerArm', -0.20 * reach * k, 0, 0);
-      this._blend('head', 0.02, 0.08, 0.12, k);
-
-    } else if (name === 'hug') {
-      this._blend('leftUpperArm', -0.60, -0.75, 0.90, k);
-      this._blend('rightUpperArm', -0.60, 0.75, -0.90, k);
-      this._blend('leftLowerArm', 0.20, -1.00, -0.30, k);
-      this._blend('rightLowerArm', 0.20, 1.00, 0.30, k);
-      this._blend('spine', 0.06, 0, 0, k);
-      this._blend('head', 0.02, 0, 0.05, k);
-
-    } else if (name === 'sit') {
-      this._blend('leftUpperLeg', -1.25, 0, 0, k);
-      this._blend('rightUpperLeg', -1.25, 0, 0, k);
-      this._blend('leftLowerLeg', 1.45, 0, 0, k);
-      this._blend('rightLowerLeg', 1.45, 0, 0, k);
-      this._blend('spine', -0.05, 0, 0, k);
-      if (this.vrm) this.vrm.scene.position.y = baseY - 0.10 * k;
-
-    } else if (name === 'stand') {
-      if (this.vrm) this.vrm.scene.position.y = baseY;
-
-    } else if (name === 'jump') {
-      var lift = Math.sin(clamp(p, 0, 1) * Math.PI);
-      if (this.vrm) this.vrm.scene.position.y = baseY + lift * 0.12;
-      this._blend('leftUpperArm', -0.25, 0, 0.35, k * lift);
-      this._blend('rightUpperArm', -0.25, 0, -0.35, k * lift);
-      this._blend('leftUpperLeg', -0.45, 0, 0, k * lift);
-      this._blend('rightUpperLeg', -0.45, 0, 0, k * lift);
-      this._blend('leftLowerLeg', 0.75, 0, 0, k * lift);
-      this._blend('rightLowerLeg', 0.75, 0, 0, k * lift);
-
-    } else if (name === 'spin') {
-      if (this.vrm) this.vrm.scene.rotation.y = baseR + smooth(p) * Math.PI * 2;
-      this._blend('leftUpperArm', 0.05, 0, 0.5, k);
-      this._blend('rightUpperArm', 0.05, 0, -0.5, k);
-      this._blend('head', 0, 0, 0.05 * k);
-
-    } else if (name === 'bow') {
-      this._blend('spine', -0.50, 0, 0, k);
-      this._blend('chest', -0.20, 0, 0, k);
-      this._blend('head', -0.22, 0, 0, k);
-      this._blend('leftUpperArm', 0.10, -0.30, 0.95, k);
-      this._blend('rightUpperArm', 0.10, 0.30, -0.95, k);
-
-    } else if (name === 'clap') {
-      this._blend('leftUpperArm', -0.30, -1.00, 0.50, k);
-      this._blend('rightUpperArm', -0.30, 1.00, -0.50, k);
-      this._blend('leftLowerArm', 0, -1.60, -0.50, k);
-      this._blend('rightLowerArm', 0, 1.60, 0.50, k);
-      var clap = Math.abs(Math.sin(t * 9));
-      this._add('leftHand', 0, 0, clap * 0.12 * k);
-      this._add('rightHand', 0, 0, -clap * 0.12 * k);
-      this._add('head', -0.02 * k, 0, 0);
-
-    } else if (name === 'stretch') {
-      var stk = k * Math.sin(clamp(p / 0.85, 0, 1) * Math.PI);
-      this._blend('leftUpperArm', 0.05, 0, -0.95, stk);
-      this._blend('rightUpperArm', 0.05, 0, 0.95, stk);
-      this._blend('leftLowerArm', 0, 0, 0, stk);
-      this._blend('rightLowerArm', 0, 0, 0, stk);
-      this._blend('spine', 0.05, 0, 0, stk);
-      this._blend('head', 0.15, 0, 0, stk);
-
-    } else if (name === 'laugh') {
-      this._add('spine', 0.10 * k + Math.sin(t * 9) * 0.03 * k, 0, 0);
-      this._add('chest', Math.sin(t * 9) * 0.05 * k, 0, 0);
-      this._add('head', 0.16 * k + Math.sin(t * 9) * 0.06 * k, 0, Math.sin(t * 4.5) * 0.04 * k);
-      this._blend('leftUpperArm', 0.10, -0.20, 0.55, k);
-      this._blend('rightUpperArm', 0.10, 0.20, -0.55, k);
-
-    } else if (name === 'cry') {
-      this._blend('head', -0.24, 0, 0.05, k);
-      this._blend('spine', -0.10, 0, 0, k);
-      this._blend('leftUpperArm', -0.30, -1.00, 0.20, k);
-      this._blend('rightUpperArm', -0.30, 1.00, -0.20, k);
-      this._blend('leftLowerArm', 0, -1.80, -0.40, k);
-      this._blend('rightLowerArm', 0, 1.80, 0.40, k);
-      this._add('chest', Math.sin(t * 7) * 0.02 * k, 0, 0);
-
-    } else if (name === 'angry') {
-      this._blend('leftUpperArm', -0.20, -1.20, 0.70, k);
-      this._blend('rightUpperArm', -0.20, 1.20, -0.70, k);
-      this._blend('leftLowerArm', 0, -1.80, -0.70, k);
-      this._blend('rightLowerArm', 0, 1.80, 0.70, k);
-      this._add('head', -0.10 * k, 0, 0);
-      this._add('spine', -0.06 * k, 0, 0);
-      if (this.vrm) this.vrm.scene.position.y = baseY + Math.max(0, Math.sin(p * Math.PI * 6)) * 0.015 * k;
-
-    } else if (name === 'shy') {
-      this._blend('rightUpperArm', -0.40, 1.00, 0.10, k);
-      this._blend('rightLowerArm', 0.40, 1.60, 0.30, k);
-      this._blend('rightHand', 0.15, 0, 0.10, k);
-      this._blend('leftUpperArm', 0.12, 0, 1.05, k);
-      this._blend('leftLowerArm', -0.30, 0, 0.20, k);
-      this._add('head', 0.03 * k, -0.06 * k, 0.18 * k);
-
-    } else if (name === 'cover_face') {
-      this._blend('rightUpperArm', -0.20, 1.00, 0.10, k);
-      this._blend('rightLowerArm', 0.80, 1.60, 0.30, k);
-      this._blend('rightHand', 0.20, 0, 0.15, k);
-      this._blend('leftUpperArm', 0.12, 0, 1.02, k);
-      this._blend('leftLowerArm', -0.20, 0, 0.20, k);
-      this._add('head', -0.04 * k, 0.10 * k, -0.06 * k);
-
-    } else if (name === 'heart_hands') {
-      this._blend('leftUpperArm', -0.30, -1.00, 0.50, k);
-      this._blend('rightUpperArm', -0.30, 1.00, -0.50, k);
-      this._blend('leftLowerArm', 0, -1.60, -0.50, k);
-      this._blend('rightLowerArm', 0, 1.60, 0.50, k);
-      this._add('head', -0.04 * k, 0, 0.06 * k);
-
-    } else if (name === 'peace') {
-      this._blend('rightUpperArm', -0.40, 1.00, 0.10, k);
-      this._blend('rightLowerArm', 0.40, 1.60, 0.30, k);
-      this._add('head', 0, 0, -0.12 * k);
-
-    } else if (name === 'salute') {
-      this._blend('rightUpperArm', -0.20, 1.00, 0.10, k);
-      this._blend('rightLowerArm', 0.80, 1.60, 0.30, k);
-      this._blend('rightHand', 0.15, 0, 0, k);
-      this._add('head', -0.02 * k, 0, 0);
-
-    } else if (name === 'pray') {
-      this._blend('leftUpperArm', -0.30, -1.00, 0.50, k);
-      this._blend('rightUpperArm', -0.30, 1.00, -0.50, k);
-      this._blend('leftLowerArm', 0, -1.60, -0.50, k);
-      this._blend('rightLowerArm', 0, 1.60, 0.50, k);
-      this._blend('head', -0.12, 0, 0, k);
-
-    } else if (name === 'think') {
-      this._blend('rightUpperArm', -0.30, 1.00, -0.50, k);
-      this._blend('rightLowerArm', 0, 1.60, 0.50, k);
-      this._blend('rightHand', 0.10, 0, 0.12, k);
-      this._add('head', 0.06 * k, 0.10 * k, -0.07 * k);
-
-    } else if (name === 'look_around') {
-      this._add('head', 0, Math.sin(p * Math.PI * 2) * 0.35 * k, 0);
-      this._add('neck', 0, Math.sin(p * Math.PI * 2) * 0.12 * k, 0);
-
-    } else if (name === 'yawn') {
-      var yk = k * Math.sin(clamp(p / 0.80, 0, 1) * Math.PI);
-      this._blend('rightUpperArm', -0.40, 1.00, 0.10, yk);
-      this._blend('rightLowerArm', 0.40, 1.60, 0.30, yk);
-      this._blend('rightHand', 0.30, 0, 0, yk);
-      this._blend('head', 0.20, 0, 0, yk);
-
-    } else if (name === 'sneeze') {
-      var sk = k * Math.sin(clamp(p, 0, 1) * Math.PI);
-      this._blend('head', Math.sin(p * Math.PI * 2) * 0.30, 0, 0, k);
-      this._add('spine', Math.max(0, Math.sin(p * Math.PI * 2)) * 0.10 * k, 0, 0);
-      this._blend('rightUpperArm', -0.40, 1.00, 0.10, sk);
-      this._blend('rightLowerArm', 0.40, 1.60, 0.30, sk);
-
-    } else if (name === 'sing') {
-      this._blend('leftUpperArm', -0.10, -0.20, 0.55, k);
-      this._blend('rightUpperArm', -0.10, 0.20, -0.55, k);
-      this._blend('leftLowerArm', 0.55, -0.20, 0.40, k);
-      this._blend('rightLowerArm', 0.55, 0.20, -0.40, k);
-      this._add('head', 0.06 * k, Math.sin(t * 1.2) * 0.08 * k, Math.sin(t * 1.7) * 0.05 * k);
-      this._add('chest', 0, Math.sin(t * 1.5) * 0.04 * k, 0);
-
-    } else if (name === 'walk' || name === 'run') {
-      var speed = name === 'run' ? 7.0 : 4.0;
-      var amp = name === 'run' ? 1.6 : 1.0;
-      var step = Math.sin(t * speed);
-      this._add('leftUpperLeg', step * 0.35 * amp * k, 0, 0);
-      this._add('rightUpperLeg', -step * 0.35 * amp * k, 0, 0);
-      this._add('leftLowerLeg', Math.max(0, -step) * 0.40 * amp * k, 0, 0);
-      this._add('rightLowerLeg', Math.max(0, step) * 0.40 * amp * k, 0, 0);
-      this._add('leftUpperArm', -step * 0.25 * amp * k, 0, 0);
-      this._add('rightUpperArm', step * 0.25 * amp * k, 0, 0);
-      if (this.vrm) this.vrm.scene.position.y = baseY + Math.abs(Math.sin(t * speed)) * 0.015 * amp * k;
-
-    } else if (name === 'point') {
-      this._blend('rightUpperArm', -0.55, 0.35, -1.05, k);
-      this._blend('rightLowerArm', -1.05, 0.30, -0.15, k);
-      this._add('head', 0, 0, -0.06 * k);
-
-    } else if (name === 'shrug') {
-      this._blend('leftUpperArm', 0.20, 0, 0.85, k);
-      this._blend('rightUpperArm', 0.20, 0, -0.85, k);
-      this._blend('leftLowerArm', -0.90, 0, 0.50, k);
-      this._blend('rightLowerArm', -0.90, 0, -0.50, k);
-      this._add('head', 0, 0, 0.06 * k);
-
-    } else if (name === 'lean') {
-      this._add('hips', 0, 0, 0.12 * k);
-      this._add('spine', 0, 0, 0.10 * k);
-      this._add('chest', 0, 0, 0.05 * k);
-      this._add('head', 0, 0, -0.14 * k);
-
-    } else if (name === 'hip_sway') {
-      this._add('hips', 0, Math.sin(t * 2.2) * 0.16 * k, Math.sin(t * 2.2) * 0.10 * k);
-      this._add('chest', 0, -Math.sin(t * 2.2) * 0.08 * k, 0);
-      this._add('head', 0, Math.sin(t * 1.1) * 0.05 * k, 0);
-
-    } else if (name === 'fix_hair') {
-      this._blend('rightUpperArm', -0.20, 1.00, 0.10, k);
-      this._blend('rightLowerArm', 0.80, 1.70, 0.30, k);
-      this._blend('rightHand', 0.25, 0, 0, k);
-      this._add('rightHand', 0, Math.sin(t * 4) * 0.12 * k, 0);
-      this._add('head', 0, 0, -0.05 * k);
-
-    } else if (name === 'talk') {
-      this._add('rightUpperArm', 0, 0, 0.18 * k);
-      this._add('rightLowerArm', 0.45 * k, 0.30 * k, 0);
-      this._add('leftUpperArm', 0, 0, -0.08 * k);
-      this._add('head', 0, Math.sin(t * 1.7) * 0.03 * k, 0);
-    }
-  };
-
-  // ------------------------------------------------------------------ public
-
   EvoxaAvatar.prototype.setState = function (state) {
     if (!state) return;
     var s = String(state).toLowerCase();
-    if ((s === 'listening' || s === 'thinking') && this._sleeping) {
-      this._sleeping = false;
-      this.doAction('wake', { duration: 2.2 });
-    }
     this.state = s;
     if (this.state !== 'speaking') {
       this._speaking = false;
       this._audioDriven = false;
-    } else {
-      this._nextSpeakGestureAt = performance.now() + 2500 + Math.random() * 2500;
     }
-    if (this.state === 'idle') this._nextAutoAt = performance.now() + 8000 + Math.random() * 7000;
-    this._syncStateClip(this.state === 'speaking' || this.state === 'thinking' || this.state === 'responding');
   };
 
   EvoxaAvatar.prototype.setEmotion = function (name) {
@@ -1208,14 +511,262 @@
   };
 
   EvoxaAvatar.prototype.setAccent = function (name) {
-    this.accent = name || 'cyan';
-    var c = ACCENTS[this.accent] || ACCENTS.cyan;
+    this.accent = name || 'violet';
+    var c = ACCENTS[this.accent] || ACCENTS.violet;
     if (this.rimLight) this.rimLight.color.setHex(c);
     if (this.glowLight) this.glowLight.color.setHex(c);
   };
 
   EvoxaAvatar.prototype.setLevel = function (v) {
     this.level = clamp(Number(v) || 0, 0, 1);
+  };
+
+  // Floating mode shows her whole body (head to feet) instead of the bust
+  // framing used by the split/fullscreen layouts.
+  EvoxaAvatar.prototype.setFullBody = function (on) {
+    this._fullBody = !!on;
+    if (this.renderer && this.camera) this.resize();
+  };
+
+  // Floating resize: dolly the full-body camera in/out. Independent of the
+  // canvas rect size, so pinch-to-bigger never fights a screen-edge clamp.
+  EvoxaAvatar.prototype.setRenderZoom = function (z) {
+    // No upper limit: the user can grow her as large as they want.
+    var nz = Number(z);
+    if (!isFinite(nz) || nz <= 0) return;
+    nz = Math.max(0.2, nz);
+    if (Math.abs(nz - (this._renderZoom || 1)) < 0.001) return;
+    this._renderZoom = nz;
+    if (this.renderer && this.camera) this.resize();
+  };
+
+  // Expression fallback: if this model's presets don't resolve through the
+  // expression manager (e.g. prefixed morph names from some exporters),
+  // drive the morph targets directly by suffix name. Native path is used
+  // whenever the manager has a blink expression.
+  EvoxaAvatar.prototype._buildMorphDriver = function () {
+    this._morphMap = null;
+    this._exprOk = false;
+    if (!this.vrm) return;
+    try {
+      var mf = this.vrm.expressionManager;
+      if (mf && typeof mf.getExpression === 'function') this._exprOk = !!mf.getExpression('blink');
+      else if (mf && mf.expressionMap) this._exprOk = !!mf.expressionMap.blink;
+      else if (mf && mf._expressionMap) {
+        this._exprOk = !!(mf._expressionMap.blink
+          || (mf._expressionMap.get && mf._expressionMap.get('blink')));
+      }
+    } catch (e) { }
+    if (this._exprOk) return;
+    var map = {};
+    try {
+      this.vrm.scene.traverse(function (o) {
+        if (!o.isMesh || !o.morphTargetDictionary) return;
+        for (var key in o.morphTargetDictionary) {
+          var norm = key.replace(/^.*?(Fcl_)/, '$1');
+          if (!map[norm]) map[norm] = [];
+          map[norm].push({ mesh: o, index: o.morphTargetDictionary[key] });
+        }
+      });
+    } catch (e) { }
+    this._morphMap = map;
+  };
+
+  // Frozen face (4.6.1): every expression/viseme/blink morph at zero,
+  // every frame. Native manager path or fallback morph map, same result:
+  // a neutral, completely still face.
+  // ------------------------------------------------- speaking face (4.6.2)
+  // Timeline-driven lip-sync: per viseme a quick open and a slightly slower
+  // close (human mouth), an explicit closure morph whenever the current
+  // syllable ends or a bilabial starts, and silence between words. In the
+  // native-preset path the mouth morphs are driven by name; in the fallback
+  // path every MTH_* morph is zeroed first so nothing can stick open.
+  EvoxaAvatar.prototype._speakFace = function (dt, t) {
+    var now = performance.now();
+    // Two sources, best first:
+    //  - audio-driven: real TTS waveform frames from the native analyser
+    //    (TtsLipSync) follow the actual sound, so words and lips match;
+    //  - timeline: text syllables, used until/unless audio frames arrive.
+    var audioFresh = this._audioDriven && (now - (this._lastAudioAt || 0)) < 350;
+    var timelineActive = !this._audioDriven && this._speaking && this._timeline
+      && now < this._sayStart + this._sayDur + 400;
+
+    if (!audioFresh && !timelineActive) {
+      if (this._speaking && !this._audioDriven) this._speaking = false;
+      this._mouthDrive(dt, { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 }, 0);
+      return;
+    }
+
+    var target = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+    if (audioFresh) {
+      var a = this._a;
+      var sum = a.low + a.mid + a.high + 0.0001;
+      var l = a.low / sum, m = a.mid / sum, h = a.high / sum;
+      // Strong, visible opening: RMS^0.55 with a little gain, silent below
+      // the noise floor so the mouth really closes in pauses.
+      var open = a.rms < 0.035 ? 0 : clamp(Math.pow(a.rms, 0.55) * 1.55, 0, 1);
+      target.aa = open * (0.30 + 0.70 * l);
+      target.oh = open * (0.20 + 0.80 * m);
+      target.ee = open * (0.12 + 0.88 * h);
+      target.ih = open * 0.55 * h;
+      target.ou = open * 0.40 * m;
+    } else {
+      var elapsed = Math.max(0, now - this._sayStart);
+      var tokens = this._timeline.tokens;
+      for (var i = 0; i < tokens.length; i++) {
+        var tk = tokens[i];
+        if (elapsed < tk.at || elapsed > tk.at + tk.dur) continue;
+        var ph = (elapsed - tk.at) / tk.dur;
+        var env = ph < 0.30 ? ph / 0.30 : 1 - (ph - 0.30) / 0.70;
+        env = clamp(env, 0, 1);
+        if (tk.t === 'v') {
+          // tk.v is a vowel class (a/e/i/o/u); target is keyed by viseme
+          // name (aa/ee/ih/oh/ou). Boosted so the movement is clearly seen.
+          var visName = CLOSER[tk.v] || 'aa';
+          var amp = env * (0.92 + 0.08 * tk.stress) * 1.15;
+          target[visName] = Math.max(target[visName], clamp(amp, 0, 1));
+        }
+        break;
+      }
+    }
+    var maxV = Math.max(target.aa, target.ih, target.ou, target.ee, target.oh);
+    this._mouthDrive(dt, target, maxV);
+  };
+
+  // Shared mouth writer: fast attack, quicker release, explicit closure
+  // (close morph = 1 - openness) so lips shut between syllables and in
+  // pauses. Drives native expression presets, or the fallback morph map.
+  EvoxaAvatar.prototype._mouthDrive = function (dt, target, maxV) {
+    var mf = this.vrm && this.vrm.expressionManager;
+    if (!this._exprOk && this._morphMap) {
+      for (var mk in this._morphMap) {
+        if (mk.indexOf('Fcl_MTH_') !== 0) continue;
+        var ml = this._morphMap[mk];
+        for (var mj = 0; mj < ml.length; mj++) {
+          var mi = ml[mj].mesh.morphTargetInfluences;
+          if (mi && mi[ml[mj].index] != null) mi[ml[mj].index] = 0;
+        }
+      }
+    }
+    for (var m = 0; m < MOUTH.length; m++) {
+      var name = MOUTH[m];
+      var tv = clamp(target[name], 0, 1);
+      var cur = this._mouth[name] || 0;
+      var rate = tv > cur ? 46 : 30;
+      this._mouth[name] = damp(cur, tv, rate, dt);
+      if (this._exprOk) { if (mf) mf.setValue(name, this._mouth[name]); }
+      else this._setExpr(name, this._mouth[name]);
+    }
+    this._setExpr('close', clamp(1 - maxV, 0, 1));
+  };
+
+  // ------------------------------------------------- speaking motion (4.6.2)
+  // Body language while talking, all generated fresh:
+  //  - breath: a multi-octave value-noise wander on chest/upperChest whose
+  //    pace speeds up between phrases,
+  //  - stress nods: a small head pitch impulse at each stressed syllable,
+  //    driven through a damped spring (natural overshoot and follow-through,
+  //    never a sine wave), with the neck carrying a fraction of it,
+  //  - sway: slow low-frequency weight shift from noise on the spine/hips.
+  // Self-contained value noise (own hash/lerp): multi-octave, smooth,
+  // deterministic, and independent of any earlier helper in this file.
+  EvoxaAvatar.prototype._vnoiseSeed = function (seed, x) {
+    var xi = Math.floor(x);
+    var xf = x - xi;
+    var u = xf * xf * (3 - 2 * xf);
+    var h = function (n) {
+      var v = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453;
+      return (v - Math.floor(v)) * 2 - 1;
+    };
+    var a = h(xi), b = h(xi + 1);
+    return a + (b - a) * u;
+  };
+  EvoxaAvatar.prototype._noise2 = function (seed, x) {
+    return this._vnoiseSeed(seed, x) * 0.65 + this._vnoiseSeed(seed + 11.7, x * 2.3) * 0.35;
+  };
+  EvoxaAvatar.prototype._speakMotion = function (dt, t) {
+    var now = performance.now();
+    var speaking = this._speaking && now < this._sayStart + this._sayDur + 400;
+    if (!speaking) {
+      this._nodOffset = damp(this._nodOffset || 0, 0, 10, dt);
+      this._nodVel = damp(this._nodVel || 0, 0, 10, dt);
+      return;
+    }
+    this._breathClock = (this._breathClock || 0) + dt;
+    var elapsed = Math.max(0, now - this._sayStart);
+    // stress impulse: newest stressed syllable onset drives the spring
+    var impulse = 0;
+    var tokens = this._timeline.tokens;
+    for (var i = 0; i < tokens.length; i++) {
+      var tk = tokens[i];
+      if (tk.t !== 'v' || tk.stress < 0.9) continue;
+      var age = elapsed - tk.at;
+      if (age >= 0 && age < 90) { impulse = Math.max(impulse, 1 - age / 90); }
+    }
+    // spring: stiffness 55, damping 12 -> quick nod, soft settle
+    this._nodVel = (this._nodVel || 0) + ((0 - (this._nodOffset || 0)) * 55 - this._nodVel * 12) * dt + impulse * 2.4;
+    this._nodOffset = (this._nodOffset || 0) + this._nodVel * dt;
+    this._nodOffset = clamp(this._nodOffset, -0.09, 0.09);
+
+    var breath = this._noise2(5.2, this._breathClock * 0.55);
+    this._add('chest', breath * 0.012 - this._nodOffset * 0.10, 0, 0);
+    this._add('upperChest', breath * 0.008, 0, 0);
+    this._add('head', this._nodOffset * 0.55, 0, 0);
+    this._add('neck', this._nodOffset * 0.22, 0, 0);
+    var sway = this._noise2(9.1, this._breathClock * 0.18);
+    this._add('spine', 0, sway * 0.012, sway * 0.006);
+    this._add('hips', 0, sway * 0.008, 0);
+  };
+
+  EvoxaAvatar.prototype._freezeFace = function () {
+    if (this._exprOk) {
+      var mf = this.vrm && this.vrm.expressionManager;
+      if (!mf) return;
+      var names = ['aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'happy', 'relaxed', 'angry', 'sad', 'Surprised', 'neutral'];
+      for (var i = 0; i < names.length; i++) {
+        try { mf.setValue(names[i], 0); } catch (e) { }
+      }
+      return;
+    }
+    if (!this._morphMap) return;
+    for (var key in this._morphMap) {
+      var list = this._morphMap[key];
+      for (var j = 0; j < list.length; j++) {
+        var inf = list[j].mesh.morphTargetInfluences;
+        if (inf && inf[list[j].index] != null) inf[list[j].index] = 0;
+      }
+    }
+  };
+
+  EvoxaAvatar.prototype._setExpr = function (name, value) {
+    if (this._exprOk) {
+      var mf = this.vrm && this.vrm.expressionManager;
+      if (mf) mf.setValue(name, value);
+      return;
+    }
+    var targets = {
+      blink: ['Fcl_EYE_Close', 'Fcl_EYE_Close_L', 'Fcl_EYE_Close_R'],
+      aa: ['Fcl_MTH_A'], ih: ['Fcl_MTH_I'], ou: ['Fcl_MTH_U'], ee: ['Fcl_MTH_E'], oh: ['Fcl_MTH_O'],
+      happy: ['Fcl_ALL_Joy'], relaxed: ['Fcl_ALL_Neutral'], angry: ['Fcl_ALL_Angry'],
+      sad: ['Fcl_ALL_Sorrow'], Surprised: ['Fcl_ALL_Surprised'],
+      close: ['Fcl_MTH_Close']
+    }[name];
+    if (!targets || !this._morphMap) return;
+    for (var i = 0; i < targets.length; i++) {
+      var list = this._morphMap[targets[i]];
+      if (!list) continue;
+      for (var j = 0; j < list.length; j++) {
+        var inf = list[j].mesh.morphTargetInfluences;
+        if (inf && inf[list[j].index] != null) inf[list[j].index] = clamp(value, 0, 1);
+      }
+    }
+  };
+
+  EvoxaAvatar.prototype.frameFractions = function () {
+    return {
+      feet: this._feetFrac != null ? this._feetFrac : 0.95,
+      hips: this._hipsFrac != null ? this._hipsFrac : 0.51
+    };
   };
 
   EvoxaAvatar.prototype.lookAt = function (x, y) {
@@ -1236,8 +787,6 @@
     this._speaking = true;
     if (this.state !== 'speaking') {
       this.state = 'speaking';
-      this._nextSpeakGestureAt = performance.now() + 2600 + Math.random() * 2600;
-      this._syncStateClip(true);
     }
     this._a.rms = clamp(Number(rms) || 0, 0, 1);
     this._a.low = clamp(Number(low) || 0, 0, 1);
@@ -1246,14 +795,15 @@
   };
 
   EvoxaAvatar.prototype.speak = function (text) {
-    this._seq = speechSequence(text);
-    this._si = 0;
-    this._speechAt = performance.now() + 80;
+    // Fresh speaking motion: timeline of syllables, phrase breath and
+    // stress; a bounded utterance window so motion never runs forever.
+    this._timeline = speechTimeline(text);
+    this._sayStart = performance.now() + 60;
+    this._sayDur = this._timeline.duration;
+    this._speechAt = this._sayStart;
     this._audioDriven = false;
     this._speaking = true;
     this.state = 'speaking';
-    this._nextSpeakGestureAt = performance.now() + 2600 + Math.random() * 2600;
-    this._syncStateClip(true);
   };
 
   EvoxaAvatar.prototype.stopSpeak = function () {
@@ -1265,116 +815,29 @@
     for (var i = 0; i < MOUTH.length; i++) this._mouth[MOUTH[i]] = 0;
     if (this.vrm && this.vrm.expressionManager) {
       for (var j = 0; j < MOUTH.length; j++) {
-        this.vrm.expressionManager.setValue(MOUTH[j], 0);
+        this._setExpr(MOUTH[j], 0);
       }
     }
+    this._timeline = null;
+    this._nodOffset = 0;
+    this._nodVel = 0;
+    this._setExpr('close', 1);
     if (this.state === 'speaking') this.state = 'idle';
-    this._syncStateClip(true);
   };
-
-  EvoxaAvatar.prototype.gesture = function (name) {
-    if (!name) return;
-    var g = String(name).toLowerCase();
-    // Wave/think/point/shrug/talk are full performances now (motion clips
-    // or the pose library); only the head nod stays a lightweight overlay.
-    if (g === 'wave' || g === 'think' || g === 'point' || g === 'shrug' ||
-        g === 'talk' || g === 'talking') {
-      this.doAction(g === 'talking' ? 'talk' : g);
-      return;
-    }
-    if (g === 'listen') { this.doAction('think'); return; }
-    this._gesture = g;
-    this._gestureAt = this._t;
-    this._gestureDur = g === 'nod' ? 0.8 : 1.4;
-  };
-
-  /**
-   * Perform a full-body action. Names accept spaces/hyphens and common
-   * synonyms ("blow kiss", "go to sleep"). Options: duration seconds,
-   * intensity 0..1. The action is procedural, so it can be interrupted by any
-   * other action or by a new conversation state.
-   */
-  EvoxaAvatar.prototype.doAction = function (name, opts) {
-    opts = opts || {};
-    var n = normalizeAction(name);
-    if (!n) return false;
-    if (n === 'idle' || n === 'stop' || n === 'reset') {
-      this._clipActionUntil = 0;
-      this._endAction();
-      return true;
-    }
-    var clipKey = CLIP_ACTIONS[n];
-    if (clipKey && this._clips[clipKey] && this.mixer) {
-      this._endAction();
-      var cdur = Number(opts.duration);
-      if (!(cdur > 0)) cdur = CLIP_DUR[clipKey] || ACTION_DUR[n] || 3;
-      var rate = (n === 'run' && clipKey === 'walk') ? 1.55 : 1;
-      this._playClip(clipKey, 0.35, true, rate);
-      this._clipActionUntil = this._t + cdur;
-      this._gesture = '';
-      this._nextAutoAt = this._t + cdur + 5 + Math.random() * 5;
-      return true;
-    }
-    // Pose-layer actions take over from any running clip action.
-    this._clipActionUntil = 0;
-    this._syncStateClip(false);
-    if (n === 'wake') this._sleeping = false;
-    var dur = Number(opts.duration);
-    if (!(dur > 0)) dur = ACTION_DUR[n] || 2.4;
-    var hold = n === 'sleep' && !(Number(opts.duration) > 0);
-    if (hold) dur = 0;
-    this._sleeping = hold;
-    if (this.vrm) {
-      this.vrm.scene.position.y = this._baseSceneY || 0;
-      this.vrm.scene.rotation.y = this._baseSceneRotY == null ? Math.PI : this._baseSceneRotY;
-    }
-    this._action = { name: n, hold: hold };
-    this._actionStart = this._t;
-    this._actionDur = dur;
-    this._actionIntensity = clamp(Number(opts.intensity) || 1, 0.2, 1.5);
-    this._gesture = '';
-    this._nextAutoAt = this._t + (hold ? 20 : dur + 5 + Math.random() * 5);
-    if (this._baseSceneY == null) this._baseSceneY = 0;
-    if (this._baseSceneRotY == null) this._baseSceneRotY = Math.PI;
-    return true;
-  };
-
-  EvoxaAvatar.prototype.setAuto = function (on) {
-    this._autoEnabled = on !== false;
-    if (this._autoEnabled) this._nextAutoAt = this._t + 8 + Math.random() * 8;
-  };
-
-  EvoxaAvatar.prototype._endAction = function () {    this._action = null;
-    this._sleeping = false;
-    this._actionDur = 0;
-    if (this.vrm) {
-      this.vrm.scene.position.y = this._baseSceneY || 0;
-      this.vrm.scene.rotation.y = this._baseSceneRotY == null ? Math.PI : this._baseSceneRotY;
-    }
-    this._nextAutoAt = this._t + 7 + Math.random() * 6;
-    this._syncStateClip(false);
-  };
-
-  EvoxaAvatar.prototype._autoAction = function () {
-    if (Math.random() < 0.12) {
-      // An occasional short nap. Any conversation state wakes her instantly.
-      this.doAction('sleep', { duration: 12 + Math.random() * 10, intensity: 0.9 });
-      this._nextAutoAt = this._t + 24 + Math.random() * 12;
-      return;
-    }
-    var a = AUTO_ACTIONS[Math.floor(Math.random() * AUTO_ACTIONS.length)] || 'look_around';
-    this.doAction(a, { intensity: 0.65 + Math.random() * 0.3 });
-    this._nextAutoAt = this._t + (ACTION_DUR[a] || 2.5) + 7 + Math.random() * 9;
-  };
-
 
   EvoxaAvatar.prototype.resize = function () {
     if (!this.renderer || !this.camera) return;
     var el = this.canvas;
     var w = el.clientWidth || (el.parentNode && el.parentNode.clientWidth) || 320;
     var h = el.clientHeight || (el.parentNode && el.parentNode.clientHeight) || 300;
-    var dpr = Math.min(this.maxDpr || (window.devicePixelRatio || 1), 2.5);
+    var dpr = this._dprCur || Math.min(this.maxDpr || (window.devicePixelRatio || 1), 3);
     if (w < 2 || h < 2) return;
+    // Pixel budget: the surface grows with her (no crop), so cap the
+    // backbuffer instead of the size. Small canvases keep full DPR; huge
+    // ones render fewer device pixels per CSS pixel instead of lagging.
+    var budget = 3.4e6;
+    var dprCap = Math.sqrt(budget / Math.max(1, w * h));
+    dpr = Math.min(dpr, Math.max(0.6, dprCap));
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -1388,15 +851,43 @@
     var aspect = cam.aspect || 0.8;
     var headY = this._headY || 1.42;
     var chestY = this._chestY || 1.06;
-    // Bust framing: hair crown down to the waist. Wide stages open up a
-    // little so the uniform and skirt are visible.
-    var top = headY + 0.20;
-    var bottom = chestY - (aspect > 1.12 ? 0.30 : 0.16);
-    var visible = (top - bottom) * (aspect > 1.12 ? 1.12 : 1.04);
+    var top, bottom, visible;
+    if (this._fullBody) {
+      // Floating-pet framing: crown to soles, whole body free in the scene.
+      top = headY + 0.22;
+      bottom = -0.03;
+      visible = (top - bottom) * 1.05;
+    } else {
+      // Bust framing: hair crown down to the waist. Wide stages open up a
+      // little so the uniform and skirt are visible.
+      top = headY + 0.20;
+      bottom = chestY - (aspect > 1.12 ? 0.30 : 0.16);
+      visible = (top - bottom) * (aspect > 1.12 ? 1.12 : 1.04);
+    }
     var dist = (visible / 2) / Math.tan(cam.fov * DEG / 2);
+    if (this._fullBody) {
+      // Fit her arm span too, not just her height: with arms outstretched
+      // (dance, T-pose replies) her hands must never clip the canvas edge.
+      // Render zoom (floating resize) then dollies in from that fit, floored
+      // at the height-fit distance so her head/feet never crop out.
+      var tanV = Math.tan(cam.fov * DEG / 2);
+      var distH = 0.95 / (tanV * Math.max(0.3, aspect));
+      var fitDist = Math.max(dist, distH);
+      // No size floor: past the fit distance she simply fills and overflows
+      // the canvas (cropped, still sharp) instead of silently refusing to
+      // grow. 0.14 only keeps her outside the camera near plane.
+      dist = Math.max(0.14, fitDist / (this._renderZoom || 1));
+    }
     var cy = (top + bottom) / 2 - 0.015;
-    cam.position.set(0, cy + 0.01, dist);
-    cam.lookAt(0, cy, 0);
+    this._shotDist = dist;
+    this._shotCY = cy;
+    // World-to-canvas fractions the app uses to stand/sit her on chat
+    // bubbles: where her feet and hips land inside this framing.
+    var visActual = 2 * dist * Math.tan(cam.fov * DEG / 2);
+    var frameTop = cy + visActual / 2;
+    this._feetFrac = frameTop / visActual;
+    this._hipsFrac = (frameTop - (this._hipsRestWorldY || 0.78)) / visActual;
+    this._applyCamera();
     this._gazeBase = new T.Vector3(0, headY, dist);
   };
 
@@ -1417,6 +908,30 @@
     if (dt > 0.10) dt = 0.10;
     this._t += dt;
     if (document.hidden) return;
+    // Adaptive resolution: at DPR 2.5 the 26MB model's fill cost can halve
+    // the frame rate on mid-range GPUs. Track a frame-time EMA and step the
+    // pixel ratio down when frames run long; step back up only after three
+    // consecutive fast windows (no oscillation).
+    this._frameEma = (this._frameEma || 16) * 0.92 + dt * 1000 * 0.08;
+    this._dprFrames = (this._dprFrames || 0) + 1;
+    if (this._dprFrames >= 180) {
+      this._dprFrames = 0;
+      var curDpr = this._dprCur || this.maxDpr || 2.5;
+      if (this._frameEma > 27 && curDpr > 1.01) {
+        this._dprCur = Math.max(1, Math.round(curDpr * 0.72 * 100) / 100);
+        this._dprGood = 0;
+        this.resize();
+      } else if (this._frameEma < 12.5 && curDpr < (this.maxDpr || 2.5)) {
+        this._dprGood = (this._dprGood || 0) + 1;
+        if (this._dprGood >= 3) {
+          this._dprCur = Math.min(this.maxDpr || 2.5, Math.round(curDpr * 1.3 * 100) / 100);
+          this._dprGood = 0;
+          this.resize();
+        }
+      } else {
+        this._dprGood = 0;
+      }
+    }
     this._update(dt, this._t);
     this.renderer.render(this.scene, this.camera);
   };
@@ -1427,147 +942,13 @@
     var mf = this.vrm.expressionManager;
     var now = performance.now();
 
-    // Self-directed behaviour: when nothing else is happening she stretches,
-    // looks around, dances, fixes her hair, or takes a short nap. Speaking
-    // bodies come from the talking clip, not from procedural gestures.
-    if (this.ready && !this._action && !this._clipActionUntil) {
-      if (this._autoEnabled && !this._sleeping && (st === 'idle' || st === 'offline') &&
-          now > this._nextAutoAt) {
-        this._autoAction();
-      }
-    }
-    if (this._clipActionUntil && t > this._clipActionUntil) {
-      this._clipActionUntil = 0;
-      this._syncStateClip(false);
-    }
-
-    var useClips = !!(this.mixer && this._activeClipAction);
-    var clipSnap = null;
-    if (useClips) {
-      this.mixer.update(dt);
-      if (this._action) clipSnap = this._snapPose();
-      // A freshly baked state clip takes over as soon as it is ready.
-      if (!this._action && !this._clipActionUntil &&
-          this._stateClipKey() !== this._activeClipKey) this._syncStateClip(false);
-    }
-    if (this._action) {
-      // Calibrated pose layer, blended over the clip pose by its envelope.
-      this._rest();
-      this._hipsReset();
-      this._baseStance();
-      this._poseState(st, t);
-      this._poseEmotion(em, t);
-      this._poseIdle(st, t);
-      this._poseAction(t);
-      if (clipSnap) this._blendPoseLayer(clipSnap);
-    } else if (useClips) {
-      this._poseStateLite(st, t);
-    } else {
-      this._rest();
-      this._hipsReset();
-      this._baseStance();
-      this._poseState(st, t);
-      this._poseEmotion(em, t);
-      this._poseIdle(st, t);
-      this._poseAction(t);
-    }
-
-    if (this._gesture) {
-      var gp = (t - this._gestureAt) / (this._gestureDur || 1.2);
-      if (gp >= 1) this._gesture = '';
-      else this._poseGesture(this._gesture, t, gp);
-    }
-
-    // ------------------------------------------------------------- mouth
-    var target = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
-    var open = 0;
-    var audioFresh = this._audioDriven && (now - this._lastAudioAt) < 420;
-    if (audioFresh) {
-      var a = this._a;
-      var sum = a.low + a.mid + a.high + 0.0001;
-      var l = a.low / sum, m = a.mid / sum, h = a.high / sum;
-      open = Math.pow(a.rms, 0.62);
-      target.aa = open * (0.22 + 0.78 * l);
-      target.oh = open * (0.15 + 0.85 * m);
-      target.ee = open * (0.10 + 0.90 * h);
-      target.ih = open * 0.58 * h;
-      target.ou = open * 0.38 * m;
-    } else if (this._speaking) {
-      var elapsed = now - this._speechAt;
-      while (this._si < this._seq.length && elapsed > this._seq[this._si].at + this._seq[this._si].dur) this._si++;
-      var s = this._seq[this._si];
-      if (s && elapsed >= s.at) {
-        var ka = (elapsed - s.at) / 55;
-        var kb = (s.at + s.dur - elapsed) / 65;
-        var k = clamp(Math.min(ka, kb), 0, 1);
-        if (s.v) {
-          for (var vi in s.v) target[vi] = (target[vi] || 0) + s.v[vi] * k;
-        }
-        open = clamp(k * 0.92, 0, 1);
-      } else if (this._si >= this._seq.length) {
-        this._speaking = false;
-      }
-    }
-    // Plosive closure is part of the sequence; audio RMS also drops naturally.
-
-    var attack = 0.35, release = 0.20;
-    for (var i = 0; i < MOUTH.length; i++) {
-      var name = MOUTH[i];
-      var tv = clamp(target[name], 0, 1);
-      var cur = this._mouth[name] || 0;
-      var step = tv > cur ? attack : release;
-      // ~60 fps frame-rate-independent damping.
-      this._mouth[name] = damp(cur, tv, step * 32, dt);
-      mf.setValue(name, this._mouth[name]);
-    }
-
-    // --------------------------------------------------------- expression
-    var weights = {};
-    var preset = EMOTIONS[em] || EMOTIONS.neutral;
-    for (var f in preset) weights[f] = preset[f];
-    if (em === 'neutral') {
-      if (st === 'listening' || st === 'wake') weights.happy = Math.max(weights.happy || 0, 0.16);
-      if (st === 'speaking') weights.happy = Math.max(weights.happy || 0, 0.18);
-      if (st === 'thinking' || st === 'responding') weights.angry = Math.max(weights.angry || 0, 0.07);
-    }
-    // Performance expressions (sleepy, gushing, crying, angry, shy…) blend on
-    // top of the conversational emotion while an action is playing.
-    if (this._action && this._actionEnv > 0) {
-      var ap = ACTION_EXPR[this._action.name];
-      if (ap) {
-        for (var ak in ap) weights[ak] = Math.max(weights[ak] || 0, ap[ak] * this._actionEnv);
-      }
-    }
-    // Amplitude-coupled micro-expression: cheeks lift slightly on stressed
-    // syllables, and the whole face reacts to a loud/emphatic phrase.
-    if (open > 0.2) {
-      weights.happy = (weights.happy || 0) + open * 0.10;
-      weights.relaxed = (weights.relaxed || 0) + open * 0.05;
-    }
-    for (var fi = 0; fi < FACE.length; fi++) {
-      var fn = FACE[fi];
-      var fv = weights[fn] || 0;
-      this._expr[fn] = damp(this._expr[fn] || 0, fv, 6, dt);
-      mf.setValue(fn, this._expr[fn]);
-    }
-
-    // ------------------------------------------------------------- blink
-    if (now > this._nextBlink) {
-      this._blinkStart = now;
-      this._nextBlink = now + 2500 + Math.random() * 3000;
-      this._secondBlink = Math.random() < 0.24 ? now + 120 + Math.random() * 90 : 0;
-    }
-    if (this._blinkStart >= 0 && now > this._blinkStart + 130 && this._secondBlink && now >= this._secondBlink) {
-      this._blinkStart = now;
-      this._secondBlink = 0;
-    }
-    var bt = this._blinkStart >= 0 ? (now - this._blinkStart) / 130 : 2;
-    var blink = bt < 1 ? (bt < 0.45 ? bt / 0.45 : (1 - bt) / 0.55) : 0;
-    if (this._action && this._actionEnv > 0) {
-      var holdBlink = (ACTION_BLINK[this._action.name] || 0) * this._actionEnv;
-      if (holdBlink > blink) blink = holdBlink;
-    }
-    mf.setValue('blink', clamp(blink, 0, 1));
+    this._poseScene.dx = 0; this._poseScene.dy = 0;
+    this._poseScene.spin = 0; this._poseScene.roll = 0;
+    this._rest();
+    this._hipsReset();
+    this._baseStance();
+    this._speakFace(dt, t);
+    this._speakMotion(dt, t);
 
     // -------------------------------------------------------------- gaze
     var tx = 0, ty = 0;
@@ -1580,43 +961,51 @@
     else { tx = 0.20 * Math.sin(t * 0.37); ty = 0.06 * Math.sin(t * 0.61 + 1); }
     this._gazeX = damp(this._gazeX, tx, 6, dt);
     this._gazeY = damp(this._gazeY, ty, 6, dt);
+    // Eye-head coordination: head/neck follow the damped gaze with a
+    // natural lag behind the eyes (no rigid sine tracking).
     if (this._look) {
       var d = this._gazeBase ? this._gazeBase.z : 2.2;
-      this._look.position.set(this._gazeX * 0.55, this._headY - 0.01 + this._gazeY * 0.42, d);
+      // The gaze point rides on the camera side, so when the user orbits
+      // around her she keeps looking toward them from any angle. At the
+      // default front framing this is exactly the original gaze point.
+      var cyaw = this._camYaw || 0;
+      var cpitch = this._camPitch || 0;
+      var fwdX = Math.sin(cyaw) * Math.cos(cpitch);
+      var fwdZ = Math.cos(cyaw) * Math.cos(cpitch);
+      this._look.position.set(
+        fwdX * d + this._gazeX * 0.55 * Math.cos(cyaw),
+        this._headY - 0.01 + this._gazeY * 0.42 + Math.sin(cpitch) * d * 0.35,
+        fwdZ * d - this._gazeX * 0.55 * Math.sin(cyaw));
     }
-    // Subtle head/neck tracking so the gaze is not only eyeballs.
-    this._add('head', -this._gazeY * 0.06, this._gazeX * 0.16, 0);
-    this._add('neck', -this._gazeY * 0.02, this._gazeX * 0.05, 0);
-
-    // Speaking micro-nods on stressed syllables / loud frames.
-    if (open > 0.18 && (st === 'speaking' || audioFresh)) {
-      this._add('head', Math.sin(t * 11) * 0.018 * open, 0, 0);
-      this._add('chest', Math.sin(t * 9) * 0.006 * open, 0, 0);
+    // ------------------------------------------------------- stage & camera
+    var sg = this._stage, stg = this._stageT;
+    var travel = Math.abs(stg.x - sg.x);
+    sg.x = damp(sg.x, stg.x, 3.4, dt);
+    sg.y = damp(sg.y, stg.y, 3.0, dt);
+    sg.z = damp(sg.z, stg.z, 3.0, dt);
+    var dyaw = ((stg.yaw - sg.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    sg.yaw += dyaw * (1 - Math.exp(-3.0 * dt));
+    this._shotTarget = travel > 0.04 ? 1.45 : 1;
+    this._shotScale = damp(this._shotScale || 1, this._shotTarget, 2.2, dt);
+    this._camYaw = damp(this._camYaw || 0, this._camYawT || 0, 7, dt);
+    this._camPitch = damp(this._camPitch || 0, this._camPitchT || 0, 7, dt);
+    this._camScale = damp(this._camScale || 1, this._camScaleT || 1, 6, dt);
+    this._applyCamera();
+    var psF = this._poseScene;
+    if (this.vrm) {
+      var bounce = 0;
+      var bt2 = t - this._reactAt;
+      if (bt2 >= 0 && bt2 < 0.55) bounce = Math.sin(bt2 / 0.55 * Math.PI) * 0.045;
+      this.vrm.scene.position.set(
+        (this._baseSceneX || 0) + sg.x + psF.dx,
+        (this._baseSceneY || 0) + sg.y + psF.dy + bounce,
+        (this._baseSceneZ || 0) + sg.z);
+      this.vrm.scene.rotation.set(0,
+        (this._baseSceneRotY == null ? Math.PI : this._baseSceneRotY) + sg.yaw + psF.spin,
+        psF.roll);
     }
 
     if (this.vrm) this.vrm.update(dt);
-  };
-
-  EvoxaAvatar.prototype._poseIdle = function (st, t) {
-    // Gentle chest breathing is always on.
-    this._add('spine', Math.sin(t * 1.05) * 0.006, Math.sin(t * 0.47) * 0.008, 0);
-    this._add('chest', Math.sin(t * 1.05 + 0.4) * 0.008, 0, 0);
-    if (st === 'idle' || st === 'offline') {
-      this._add('head', Math.sin(t * 0.63) * 0.014, Math.sin(t * 0.31) * 0.055, Math.sin(t * 0.47) * 0.014);
-      this._add('hips', 0, Math.sin(t * 0.43) * 0.012, Math.sin(t * 0.86) * 0.005);
-    } else if (st === 'listening' || st === 'wake') {
-      this._add('head', Math.sin(t * 1.5) * 0.018 + this.level * 0.03,
-        Math.sin(t * 0.75) * 0.035, 0.035 + Math.sin(t) * 0.018);
-      this._add('chest', Math.sin(t * 1.2) * 0.006 + this.level * 0.01, 0, 0);
-    } else if (st === 'thinking' || st === 'responding') {
-      this._add('head', Math.sin(t * 1.25) * 0.025, 0.05 + Math.sin(t * 0.65) * 0.03, -0.04);
-    } else if (st === 'speaking') {
-      this._add('head', Math.sin(t * 2.3) * 0.022, Math.sin(t * 1.05) * 0.05, Math.sin(t * 1.6) * 0.02);
-      this._add('chest', 0, Math.sin(t * 1.3) * 0.018, 0);
-    }
-    // Weight shift.
-    var ws = Math.sin(t * 0.4) * 0.01;
-    this._add('hips', 0, ws, ws * 0.5);
   };
 
   EvoxaAvatar.prototype.dispose = function () {
@@ -1632,10 +1021,6 @@
       this.canvas.removeEventListener('pointermove', this._onPointer);
       this.canvas.removeEventListener('pointerup', this._onPointer);
       this.canvas.removeEventListener('pointercancel', this._onPointer);
-    }
-    if (this.mixer) {
-      try { this.mixer.stopAllAction(); } catch (e) { }
-      this.mixer = null;
     }
     if (this.vrm) {
       this.scene.remove(this.vrm.scene);

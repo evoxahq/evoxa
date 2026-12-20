@@ -118,6 +118,31 @@
       if (on) webListen(true); else webStop();
     },
 
+    toggleFloatingPill: function (on) {
+      if (Native && typeof Native.toggleFloatingPill === 'function') {
+        return String(call('toggleFloatingPill', !!on) || 'off');
+      }
+      return 'off';
+    },
+
+    floatingPillEnabled: function () {
+      if (Native && typeof Native.floatingPillEnabled === 'function') {
+        return call('floatingPillEnabled') === true || call('floatingPillEnabled') === 'true';
+      }
+      return false;
+    },
+
+    drainPillJournal: function () {
+      if (Native && typeof Native.drainPillJournal === 'function') {
+        try { return JSON.parse(call('drainPillJournal') || '[]'); } catch (e) { return []; }
+      }
+      return [];
+    },
+
+    requestOverlayPermission: function () {
+      if (Native && typeof Native.requestOverlayPermission === 'function') call('requestOverlayPermission');
+    },
+
     pauseWake: function () {
       if (Native) { call('pauseWake'); return; }
       webStop();
@@ -155,6 +180,28 @@
     appAction: function (payload) {
       if (Native) return parse(call('appAction', JSON.stringify(payload || {})));
       return { ok: false, error: 'Deep app actions need the Android build' };
+    },
+
+    // Native system capabilities (3.3): apps, browser, volume, brightness,
+    // power, files, screenshot, clipboard — one router on the native side.
+    capability: function (tool, args) {
+      if (Native) return parse(call('capability', String(tool || ''), JSON.stringify(args || {})));
+      return { ok: false, status: 'failure', error: 'System capabilities need the Android app', message: 'System capabilities need the Android app.' };
+    },
+
+    capabilityStatus: function () {
+      if (Native) return parse(call('capabilityStatus') || '{}');
+      return { ok: false, status: 'failure', error: 'System capabilities need the Android app' };
+    },
+
+    openCapabilitySettings: function (name) {
+      if (Native) return parse(call('openCapabilitySettings', String(name || '')));
+      return { ok: false, error: 'System capabilities need the Android app' };
+    },
+
+    requestMediaFiles: function () {
+      if (Native) return parse(call('requestMediaFiles') || '{}');
+      return { ok: false, error: 'System capabilities need the Android app' };
     },
 
     commandBar: function (on) {
@@ -364,6 +411,20 @@
       fire('toast', { text: String(msg || '') });
     },
 
+    setSystemBarsLight: function (light) {
+      if (Native) call('setSystemBarsLight', !!light);
+    },
+
+    getLocation: function () {
+      if (Native) return parse(call('getCoarseLocation') || '{}');
+      return { ok: false, error: 'Location bridge unavailable' };
+    },
+
+    requestLocationPermission: function () {
+      if (Native) call('requestLocationPermission');
+      else fire('location', { granted: false });
+    },
+
     keepAwake: function (on) {
       if (Native) call('keepAwake', !!on);
     },
@@ -389,6 +450,442 @@
           else if (h.ctrl) h.ctrl.abort();
         } catch (e) { }
       });
+    },
+
+    // EVOXA 8.4: Native Dual-Session Browser (Manual WebView + Isolated AI Inspection)
+    browser: {
+      nativeSupported: function () {
+        return !!(Native && typeof Native.browserCreateTab === 'function');
+      },
+      aiSupported: function () {
+        return !!(Native && typeof Native.browserInspect === 'function');
+      },
+      setViewport: function (rect, visible) {
+        rect = rect || {};
+        if (Native && typeof Native.browserSetViewport === 'function') {
+          call('browserSetViewport',
+            Math.round(rect.left || 0), Math.round(rect.top || 0),
+            Math.round(rect.width || 0), Math.round(rect.height || 0), !!visible);
+        }
+      },
+      createTab: function (tabId, initialUrl) {
+        if (Native && typeof Native.browserCreateTab === 'function') {
+          call('browserCreateTab', String(tabId || 't1'), String(initialUrl || ''));
+          return true;
+        }
+        return false;
+      },
+      navigate: function (tabId, url) {
+        if (Native && typeof Native.browserNavigate === 'function') {
+          call('browserNavigate', String(tabId || 't1'), String(url || ''));
+          return true;
+        }
+        return false;
+      },
+      closeTab: function (tabId) {
+        if (Native && typeof Native.browserCloseTab === 'function') call('browserCloseTab', String(tabId || ''));
+      },
+      back: function (tabId) {
+        if (Native && typeof Native.browserBack === 'function') call('browserBack', String(tabId || ''));
+      },
+      forward: function (tabId) {
+        if (Native && typeof Native.browserForward === 'function') call('browserForward', String(tabId || ''));
+      },
+      reload: function (tabId) {
+        if (Native && typeof Native.browserReload === 'function') call('browserReload', String(tabId || ''));
+      },
+      stop: function (tabId) {
+        if (Native && typeof Native.browserStop === 'function') call('browserStop', String(tabId || ''));
+      },
+      setDesktop: function (tabId, on) {
+        if (Native && typeof Native.browserSetDesktop === 'function') call('browserSetDesktop', String(tabId || ''), !!on);
+      },
+      clearData: function () {
+        if (Native && typeof Native.browserClearData === 'function') call('browserClearData');
+      },
+      abortInspect: function (reqId) {
+        if (Native && typeof Native.browserAiAbort === 'function') call('browserAiAbort', String(reqId || ''));
+      },
+      inspect: function (url, opts) {
+        opts = opts || {};
+        if (!(Native && typeof Native.browserInspect === 'function')) {
+          return Promise.resolve({ ok: false, fallbackRequired: true, error: 'Isolated WebView requires Android build' });
+        }
+        return new Promise(function (resolve) {
+          var reqId = uid();
+          var done = false;
+          var timer = null;
+          var off = Bridge.on('browserAi', function (d) {
+            if (!d || d.id !== reqId || done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            off();
+            resolve(d);
+          });
+          var tMs = opts.timeout || 10000;
+          timer = setTimeout(function () {
+            if (done) return;
+            done = true;
+            off();
+            call('browserAiAbort', reqId);
+            resolve({ ok: false, url: url, error: 'Browser inspection timed out' });
+          }, tMs + 600);
+          var r = call('browserInspect', reqId, String(url || ''), !!opts.isGoogleSearch, tMs);
+          if (r === null) {
+            done = true;
+            clearTimeout(timer);
+            off();
+            resolve({ ok: false, fallbackRequired: true, error: 'Native browser bridge unavailable' });
+          }
+        });
+      }
+    },
+
+    // EVOXA 8.5: Native Multi-Model Local Intelligence (llama.cpp GGUF)
+    llm: {
+      supported: function () {
+        return !!(Native && typeof Native.llmCatalog === 'function');
+      },
+      catalog: function () {
+        if (Native && typeof Native.llmStatus === 'function') {
+          var parsed = parse(call('llmStatus'));
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+        return { nativeAvailable: false, engine: 'none', models: [], device: null };
+      },
+      download: function (modelId, acceptLicense) {
+        if (Native && typeof Native.llmDownloadModel === 'function') {
+          call('llmDownloadModel', String(modelId || ''), !!acceptLicense);
+          return true;
+        }
+        return false;
+      },
+      pause: function (modelId) {
+        if (Native && typeof Native.llmPauseModel === 'function') call('llmPauseModel', String(modelId || ''));
+      },
+      cancelDownload: function (modelId, deletePart) {
+        if (Native && typeof Native.llmCancelModel === 'function') call('llmCancelModel', String(modelId || ''), !!deletePart);
+      },
+      remove: function (modelId) {
+        if (Native && typeof Native.llmDeleteModel === 'function') call('llmDeleteModel', String(modelId || ''));
+      },
+      select: function (modelId) {
+        if (Native && typeof Native.llmSelectModel === 'function') call('llmSelectModel', String(modelId || ''));
+      },
+      load: function (modelId) {
+        if (Native && typeof Native.llmLoadModel === 'function') call('llmLoadModel', String(modelId || ''));
+      },
+      unload: function () {
+        if (Native && typeof Native.llmUnloadModel === 'function') call('llmUnloadModel');
+      },
+      setPerf: function (ctxLen, threads) {
+        if (Native && typeof Native.llmSetPerf === 'function') call('llmSetPerf', Number(ctxLen) || 0, Number(threads) || 0);
+      },
+      stop: function () {
+        if (Native && typeof Native.llmStop === 'function') call('llmStop');
+      },
+      generateChat: function (opts, onToken) {
+        opts = opts || {};
+        if (!(Native && typeof Native.llmGenerateChat === 'function')) {
+          return Promise.reject(new Error('On-device local inference requires the Android APK runtime.'));
+        }
+        return new Promise(function (resolve, reject) {
+          var id = uid();
+          var settled = false;
+          var fullText = '';
+          var off = Bridge.on('llm', function (d) {
+            if (!d || d.id !== id || settled) return;
+            if (d.type === 'token') {
+              var tk = String(d.text || '');
+              fullText += tk;
+              if (typeof onToken === 'function') onToken(tk);
+            } else if (d.type === 'done') {
+              settled = true;
+              off();
+              resolve({
+                text: String(d.text || fullText),
+                tokens: d.tokens || 0,
+                firstTokenMs: d.firstTokenMs || 0,
+                totalMs: d.totalMs || 0,
+                tokensPerSec: d.tokensPerSec || 0,
+                modelId: d.modelId || opts.modelId || ''
+              });
+            } else if (d.type === 'error') {
+              settled = true;
+              off();
+              var err = new Error(d.message || 'Local inference failed');
+              err.code = d.code || 'native';
+              if (d.code === 'cancelled') err.cancelled = true;
+              err.partialText = fullText;
+              reject(err);
+            }
+          });
+          var req = JSON.stringify({
+            id: id,
+            modelId: String(opts.modelId || ''),
+            system: String(opts.system || ''),
+            messages: JSON.stringify(Array.isArray(opts.messages) ? opts.messages : []),
+            prompt: String(opts.prompt || ''),
+            maxTokens: Number(opts.maxTokens) || 512,
+            temperature: opts.temperature != null ? Number(opts.temperature) : 0.7
+          });
+          var res = parse(call('llmGenerateChat', req));
+          if (!res || !res.ok) {
+            settled = true;
+            off();
+            reject(new Error((res && res.error) || 'Failed to start local generation'));
+          }
+        });
+      }
+    },
+
+    // EVOXA 9.0 Native Digital Assistant + Overlay Bridge
+    assistant: {
+      isOverlay: function () {
+        return !!(Native && typeof Native.isAssistantOverlay === 'function' && call('isAssistantOverlay'));
+      },
+      status: function () {
+        if (Native && typeof Native.assistantStatus === 'function') {
+          var parsed = parse(call('assistantStatus'));
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+        return {
+          isDefaultAssistant: false,
+          roleAvailable: false,
+          currentDefaultLabel: 'Web Preview',
+          voiceInteractionServiceBound: false,
+          sessionActive: false,
+          micGranted: false,
+          cameraGranted: false,
+          screenContextSupported: false,
+          screenAssistReady: false,
+          wakeEnabled: false,
+          wakePhrase: 'Hey EVOXA',
+          autoSpeak: true,
+          allowScreen: true,
+          allowCamera: true,
+          batteryOptimizationIgnored: false,
+          hotwordLimitationNote: 'Native Digital Assistant role selection requires the Android APK runtime.'
+        };
+      },
+      configure: function (opts) {
+        if (Native && typeof Native.assistantConfigure === 'function') {
+          return parse(call('assistantConfigure', JSON.stringify(opts || {}))) || this.status();
+        }
+        return this.status();
+      },
+      requestRole: function () {
+        if (Native && typeof Native.assistantRequestRole === 'function') {
+          return !!call('assistantRequestRole');
+        }
+        return false;
+      },
+      openSettings: function () {
+        if (Native && typeof Native.assistantOpenSettings === 'function') {
+          return !!call('assistantOpenSettings');
+        }
+        return false;
+      },
+      invokeOverlay: function (source, prompt, autoListen) {
+        if (Native && typeof Native.assistantInvokeOverlay === 'function') {
+          call('assistantInvokeOverlay', String(source || 'preview'), String(prompt || ''), autoListen !== false);
+          return true;
+        }
+        return false;
+      },
+      batterySettings: function () {
+        if (Native && typeof Native.assistantBatterySettings === 'function') {
+          return !!call('assistantBatterySettings');
+        }
+        return false;
+      },
+      screenContext: function () {
+        if (Native && typeof Native.assistantScreenContext === 'function') {
+          return parse(call('assistantScreenContext')) || { allowed: false };
+        }
+        return { allowed: false, error: 'Screen context requires an active Android Assistant session.' };
+      },
+      requestScreen: function () {
+        if (Native && typeof Native.requestScreenSnapshot === 'function') {
+          call('requestScreenSnapshot');
+          return true;
+        }
+        return false;
+      },
+      requestCamera: function () {
+        if (Native && typeof Native.requestCameraCapture === 'function') {
+          call('requestCameraCapture');
+          return true;
+        }
+        return false;
+      },
+      consumeMedia: function () {
+        if (Native && typeof Native.consumeCameraPhoto === 'function') {
+          var raw = call('consumeCameraPhoto');
+          if (!raw) return null;
+          return { ok: true, kind: 'camera', imageBase64: raw };
+        }
+        return null;
+      },
+      dismiss: function (keepWork) {
+        if (Native && typeof Native.dismiss === 'function') {
+          call('dismiss', !!keepWork);
+          return true;
+        }
+        return false;
+      },
+      setExpanded: function (expanded) {
+        if (Native && typeof Native.setExpanded === 'function') {
+          call('setExpanded', !!expanded);
+          return true;
+        }
+        return false;
+      },
+      openFullApp: function (tab) {
+        if (Native && typeof Native.openFullApp === 'function') {
+          call('openFullApp', String(tab || 'chat'));
+          return true;
+        }
+        return false;
+      }
+    },
+
+    // EVOXA 9.1 Unified Hearing Engine bridge
+    hearing: {
+      configure: function (opts) {
+        if (Native && typeof Native.hearingConfigure === 'function') {
+          return parse(call('hearingConfigure', JSON.stringify(opts || {}))) || null;
+        }
+        return null;
+      },
+      start: function (uiSource, wake, handsFree) {
+        if (Native && typeof Native.hearingStart === 'function') {
+          call('hearingStart', String(uiSource || 'chat_composer'), !!wake, !!handsFree);
+          return true;
+        }
+        if (Native && typeof Native.listen === 'function') {
+          if (wake) call('wake', true);
+          else call('listen');
+          return true;
+        }
+        webListen(!!wake);
+        return true;
+      },
+      stop: function (cancel) {
+        if (Native && typeof Native.hearingStop === 'function') {
+          call('hearingStop', !!cancel);
+          return true;
+        }
+        if (Native && typeof Native.stopListening === 'function') {
+          call('stopListening');
+          return true;
+        }
+        webStop(false);
+        return true;
+      },
+      diagnostics: function () {
+        if (Native && typeof Native.hearingDiagnostics === 'function') {
+          return parse(call('hearingDiagnostics')) || {};
+        }
+        return {
+          micPermission: true,
+          speechServiceAvailable: !!(window.SpeechRecognition || window.webkitSpeechRecognition),
+          onDeviceSpeechAvailable: false,
+          engineMode: 'web_preview',
+          selectedProvider: 'Web Speech API',
+          languageMode: 'auto',
+          preferredLang: navigator.language || 'en-IN',
+          audio: {
+            sampleRateHz: 16000,
+            channelCount: 1,
+            encoding: 'PCM_16BIT',
+            fullDuplexSupported: false,
+            vadState: 'SILENCE'
+          }
+        };
+      },
+      runDiagnosticTest: function () {
+        if (Native && typeof Native.hearingRunDiagnosticTest === 'function') {
+          call('hearingRunDiagnosticTest');
+          return true;
+        }
+        return false;
+      }
+    },
+
+    // EVOXA 10.2 Centralized Continuous Voice Session & Dual-Brain Manager
+    voice: {
+      configure: function (opts) {
+        if (Native && typeof Native.voiceSessionConfigure === 'function') {
+          return parse(call('voiceSessionConfigure', JSON.stringify(opts || {}))) || null;
+        }
+        return null;
+      },
+      models: function () {
+        if (Native && typeof Native.voiceModels === 'function') {
+          return parse(call('voiceModels')) || null;
+        }
+        return null;
+      },
+      switchMode: function (mode, startImmediately) {
+        if (Native && typeof Native.voiceSwitchMode === 'function') {
+          return parse(call('voiceSwitchMode', String(mode || 'auto'), !!startImmediately)) || null;
+        }
+        fire('voiceModeChanged', { voiceMode: String(mode || 'auto'), state: 'IDLE' });
+        return { voiceMode: String(mode || 'auto'), state: 'IDLE' };
+      },
+      startSession: function (uiSource, continuousFollowUp) {
+        if (Native && typeof Native.voiceStartSession === 'function') {
+          return parse(call('voiceStartSession', String(uiSource || 'voice_page'), !!continuousFollowUp)) || null;
+        }
+        return null;
+      },
+      stopSession: function (reason) {
+        if (Native && typeof Native.voiceStopSession === 'function') {
+          call('voiceStopSession', String(reason || 'user_stop'));
+          return true;
+        }
+        return false;
+      },
+      interrupt: function (reason) {
+        if (Native && typeof Native.voiceInterrupt === 'function') {
+          call('voiceInterrupt', String(reason || 'manual_interrupt'));
+          return true;
+        }
+        return false;
+      },
+      setMuted: function (muted) {
+        if (Native && typeof Native.voiceSetMuted === 'function') {
+          call('voiceSetMuted', !!muted);
+          return true;
+        }
+        return false;
+      },
+      sendText: function (text) {
+        if (Native && typeof Native.voiceSendText === 'function') {
+          call('voiceSendText', String(text || ''));
+          return true;
+        }
+        return false;
+      },
+      sendLiveToolResult: function (sessionId, callId, name, resultObj) {
+        if (Native && typeof Native.voiceLiveToolResult === 'function') {
+          var payload = typeof resultObj === 'string' ? resultObj : JSON.stringify(resultObj || {});
+          call('voiceLiveToolResult', Number(sessionId || 0), String(callId || ''), String(name || ''), payload);
+          return true;
+        }
+        return false;
+      },
+      stopAudio: function () {
+        if (Native && typeof Native.voiceAudioStop === 'function') {
+          call('voiceAudioStop');
+          return true;
+        }
+        return false;
+      },
+      isSupported: function () {
+        return !!(Native && typeof Native.voiceStartSession === 'function');
+      }
     }
   };
 
@@ -419,12 +916,16 @@
       var offBody = Bridge.on('httpBody', function (d) {
         if (d.id !== id) return;
         state.status = d.status;
+        if (d.retryAfter) state.retryAfter = d.retryAfter;
+        if (d.mcpSessionId) state.mcpSessionId = d.mcpSessionId;
         state.body = d.body || '';
       });
       var offDone = Bridge.on('httpDone', function (d) {
         if (d.id !== id) return;
         if (d.error) state.error = d.error;
         if (d.status) state.status = d.status;
+        if (d.retryAfter && !state.retryAfter) state.retryAfter = d.retryAfter;
+        if (d.mcpSessionId && !state.mcpSessionId) state.mcpSessionId = d.mcpSessionId;
         if (!state.body) state.body = buffer;
         cleanup();
         resolve(state);
@@ -466,12 +967,18 @@
     var body = opts.body || null;
     if (body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
 
+    var timer = opts.timeout && ctrl
+      ? setTimeout(function () { try { ctrl.abort(); } catch (e) { } }, opts.timeout)
+      : null;
+
     return fetch(opts.url, {
       method: opts.method || (body ? 'POST' : 'GET'),
       headers: headers,
       body: body,
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (res) {
+      var ra = res.headers && res.headers.get ? res.headers.get('retry-after') : null;
+      var sid = res.headers && res.headers.get ? res.headers.get('mcp-session-id') : null;
       var ct = res.headers.get('content-type') || '';
       if (opts.onLine && ct.indexOf('event-stream') >= 0 && res.body) {
         var reader = res.body.getReader();
@@ -480,8 +987,9 @@
         function pump() {
           return reader.read().then(function (r) {
             if (r.done) {
+              if (timer) clearTimeout(timer);
               delete pendingHttp[id];
-              return { status: res.status, body: '', error: null };
+              return { status: res.status, body: '', retryAfter: ra, mcpSessionId: sid, error: null };
             }
             buf += dec.decode(r.value, { stream: true });
             var lines = buf.split('\n');
@@ -493,11 +1001,13 @@
         return pump();
       }
       return res.text().then(function (text) {
+        if (timer) clearTimeout(timer);
         delete pendingHttp[id];
         if (opts.onLine && text) opts.onLine(text);
-        return { status: res.status, body: text, error: null };
+        return { status: res.status, body: text, retryAfter: ra, mcpSessionId: sid, error: null };
       });
     }).catch(function (e) {
+      if (timer) clearTimeout(timer);
       delete pendingHttp[id];
       return { status: 0, body: '', error: String(e && e.message || e) };
     });
@@ -518,10 +1028,13 @@
     } catch (e) { fire('tts', { state: 'unavailable' }); }
   }
 
+  var webWakeFailures = 0;
+  var webWakeTimer = null;
   function webListen(wake) {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { fire('stt', { state: 'unavailable' }); return; }
     webStop(true);
+    if (!wake) webWakeFailures = 0;
     webWake = !!wake;
     webRec = new SR();
     webRec.lang = 'en-US';
@@ -539,6 +1052,7 @@
       if (!text) return;
       if (wake) {
         if (/evoxa|evoksa|avoxa/i.test(text)) {
+          webWakeFailures = 0;
           var cmd = text.replace(/^.*?(evoxa|evoksa|avoxa)/i, '').replace(/^[\s,.!?]+/, '');
           webStop();
           fire('wake', { command: cmd, heard: text });
@@ -553,12 +1067,22 @@
         'not-allowed': 9, 'service-not-allowed': 9, 'audio-capture': 3,
         'no-speech': 6, 'network': 1, 'aborted': 5, 'language-not-supported': 13
       };
+      var normalSilence = e && (e.error === 'no-speech' || e.error === 'aborted');
+      if (wake && !normalSilence) webWakeFailures++;
       fire('stt', { state: 'error', code: map[e.error] || 5, wake: wake });
       if (!wake) webStop(true);
     };
     webRec.onend = function () {
       if (wake && webWake) {
-        setTimeout(function () { if (webWake) webListen(true); }, 350);
+        if (webWakeFailures >= 5) {
+          webWakeFailures = 0;
+          webWake = false;
+          fire('stt', { state: 'error', code: 9, wake: true, reason: 'wake_stopped_repeated_errors' });
+          return;
+        }
+        var delay = 350 + (webWakeFailures > 0 ? Math.min(30000, 800 * Math.pow(2, webWakeFailures - 1)) : 0);
+        if (webWakeTimer) clearTimeout(webWakeTimer);
+        webWakeTimer = setTimeout(function () { webWakeTimer = null; if (webWake) webListen(true); }, delay);
       } else {
         fire('stt', { state: 'idle' });
       }
@@ -568,6 +1092,7 @@
 
   function webStop(silent) {
     webWake = false;
+    if (webWakeTimer) { clearTimeout(webWakeTimer); webWakeTimer = null; }
     if (webRec) {
       try {
         webRec.onend = null;

@@ -34,3 +34,11 @@ Thumbs.db
 # Local WebGL preview pages (developer aid)
 /build/avatar/
 /build/vrm/
+
+# Release APKs and native build copies are not part of source (also above GitHub's 100 MB file limit)
+/build/*.apk
+/build/native_lib/
+
+# On-device Hindi STT model: 131 MB, exceeds GitHub's 100 MB file limit.
+# It ships in the release export zip; restore locally before building.
+/app/src/main/assets/sherpa-hi/model.int8.onnx

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="evoxa_bg">#04060C</color>
-    <color name="evoxa_accent">#22D3EE</color>
-    <color name="evoxa_icon_bg">#04060C</color>
+    <color name="evoxa_bg">#050610</color>
+    <color name="evoxa_accent">#8B5CF6</color>
+    <color name="evoxa_icon_bg">#060714</color>
 </resources>

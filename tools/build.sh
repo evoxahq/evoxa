@@ -43,26 +43,36 @@ aapt2 link -o "$BUILD/base.apk" \
   --java "$BUILD/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 34 \
-  --version-code 21 \
-  --version-name 3.0 \
-  -0 .vrm -0 .glb \
+  --version-code 130 \
+  --version-name 10.3.25 \
+  -0 .vrm -0 .glb -0 .onnx \
   --auto-add-overlay
 
 echo "[3/6] compiling java"
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-  -classpath "$TOOLS/android.jar" \
+  -classpath "$TOOLS/android.jar:$TOOLS/sherpa/classes.jar" \
   -d "$BUILD/classes" \
   "$BUILD/gen/ai/evoxa/app/R.java" \
-  app/src/ai/evoxa/app/*.java
+  app/src/ai/evoxa/app/*.java \
+  app/src/ai/evoxa/app/hearing/*.java \
+  app/src/ai/evoxa/app/voice/*.java \
+  app/src/ai/evoxa/app/capabilities/*.java \
+  app/src/ai/evoxa/app/computeruse/*.java \
+  app/src/ai/evoxa/app/brains/*.java
 
 echo "[4/6] dexing"
 java -cp "$TOOLS/r8.jar" com.android.tools.r8.D8 \
   --release --min-api 26 --lib "$TOOLS/android.jar" \
-  --output "$BUILD/dex" $(find "$BUILD/classes" -name '*.class')
+  --output "$BUILD/dex" "$TOOLS/sherpa/classes.jar" "$TOOLS/sherpa/kotlin-stdlib.jar" $(find "$BUILD/classes" -name '*.class')
 
 echo "[5/6] packaging"
 cp "$BUILD/base.apk" "$BUILD/evoxa-unsigned.apk"
 (cd "$BUILD/dex" && zip -q "$BUILD/evoxa-unsigned.apk" classes.dex)
+if [ -d "$ROOT/app/jni" ] && [ -n "$(find "$ROOT/app/jni" -name '*.so' 2>/dev/null)" ]; then
+  rm -rf "$BUILD/native_lib" && mkdir -p "$BUILD/native_lib/lib"
+  cp -r "$ROOT/app/jni/"* "$BUILD/native_lib/lib/"
+  (cd "$BUILD/native_lib" && zip -q -r "$BUILD/evoxa-unsigned.apk" lib)
+fi
 python3 "$ROOT/tools/zipalign.py" "$BUILD/evoxa-unsigned.apk" "$BUILD/evoxa-aligned.apk"
 
 echo "[6/6] signing"

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>EVOXA Assistant</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/assistant.css">
+</head>
+<body class="as-body-root">
+<div class="as-backdrop" id="asBackdrop">
+  <section class="as-sheet" id="asSheet" role="dialog" aria-label="EVOXA Digital Assistant">
+    <header class="as-head">
+      <div class="as-head-left">
+        <span class="as-brand" id="asBrand"></span>
+        <button class="as-brain-pill" id="asBrainBtn" type="button" title="Switch active AI or Local Model">
+          <span class="as-brain-dot"></span>
+          <span id="asBrainLabel">AUTO</span>
+        </button>
+        <button class="as-lang-pill" id="asLangBtn" type="button" title="Switch speech recognition language">AUTO</button>
+      </div>
+      <div class="as-head-right">
+        <span class="as-privacy-badge" id="asPrivacyBadge" hidden>LOCAL PRIVATE</span>
+        <button class="as-icon-btn" id="asBtnExpand" type="button" aria-label="Expand overlay" title="Expand or collapse">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        </button>
+        <button class="as-icon-btn" id="asBtnClose" type="button" aria-label="Dismiss overlay" title="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="as-stage" id="asStage">
+      <div class="as-orb" id="asOrb" data-state="idle">
+        <span class="as-orb-ring"></span>
+        <span class="as-orb-core"></span>
+      </div>
+      <div class="as-stage-info">
+        <div class="as-state-line" id="asStateLine">Ready when you are</div>
+        <div class="as-heard-line" id="asHeardLine">Tap the mic or ask a question</div>
+      </div>
+      <div class="as-eq" id="asEq" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+    </div>
+
+    <div class="as-error-banner" id="asErrorBanner" hidden>
+      <div class="as-err-copy">
+        <b id="asErrTitle">Speech recognition paused</b>
+        <span id="asErrDetail">Tap Retry or switch language.</span>
+      </div>
+      <div class="as-err-actions">
+        <button type="button" id="asBtnRetry">Retry</button>
+        <button type="button" id="asBtnSwitchLang">Language</button>
+      </div>
+    </div>
+
+    <div class="as-feed" id="asFeed" aria-live="polite">
+      <div class="as-empty" id="asEmpty">
+        <div class="as-empty-title">Ask EVOXA anything</div>
+        <div class="as-suggest-grid" id="asSuggest">
+          <button type="button" data-prompt="Summarize what is on my screen">Summarize screen</button>
+          <button type="button" data-prompt="What are today's top news headlines?">Today's news</button>
+          <button type="button" data-prompt="Check the current weather">Weather now</button>
+          <button type="button" data-prompt="Set a 5 minute timer">5 min timer</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="as-attach-bar" id="asAttachBar" hidden>
+      <div class="as-attach-chip" id="asScreenChip" hidden>
+        <span class="as-att-ic">Screen</span>
+        <span id="asScreenChipTxt">Screen context ready</span>
+        <button type="button" id="asClearScreen" aria-label="Remove screen context">✕</button>
+      </div>
+      <div class="as-attach-chip" id="asCamChip" hidden>
+        <img id="asCamThumb" alt="Captured image">
+        <span>Camera image</span>
+        <button type="button" id="asClearCam" aria-label="Remove camera photo">✕</button>
+      </div>
+    </div>
+
+    <div class="as-quick-chips" id="asQuickChips">
+      <button class="as-qchip" id="asChipScreen" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+        <span>Share screen</span>
+      </button>
+      <button class="as-qchip" id="asChipCamera" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h3l2-2.5h6L17 8h3a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18V9.5A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.5" r="3.2"/></svg>
+        <span>Camera</span>
+      </button>
+      <button class="as-qchip" id="asChipFull" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h16M14 6l6 6-6 6"/></svg>
+        <span>Open app</span>
+      </button>
+      <button class="as-qchip" id="asBtnMuteMic" type="button" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-2M12 19v3M3 3l18 18"/></svg>
+        <span id="asMuteMicLbl">Mute mic</span>
+      </button>
+    </div>
+
+    <!-- Floating Popover Menu (+ button & Brain switcher) -->
+    <div class="as-popover" id="asMenuPop" hidden>
+      <button type="button" id="asMenuScreen">Share visible screen</button>
+      <button type="button" id="asMenuCam">Take camera photo</button>
+      <button type="button" id="asMenuModel">Switch Local / Cloud AI</button>
+      <button type="button" id="asMenuSettings">Assistant Settings</button>
+      <button type="button" id="asMenuFullApp">Open full EVOXA</button>
+    </div>
+
+    <div class="as-popover" id="asBrainPop" hidden></div>
+    <div class="as-popover" id="asLangPop" hidden></div>
+
+    <!-- Bottom Controls Dock -->
+    <footer class="as-dock">
+      <div class="as-voice-dock" id="asVoiceDock">
+        <button class="as-dock-btn" id="asBtnPlus" type="button" aria-label="More options">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button class="as-dock-btn" id="asBtnKeyboard" type="button" aria-label="Type message">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h1M11 10h2M16 10h1M7 14h10"/></svg>
+        </button>
+        <button class="as-mic-main" id="asBtnMic" type="button" aria-label="Speak or stop">
+          <svg class="ic-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>
+          <svg class="ic-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2.2"/></svg>
+        </button>
+        <button class="as-dock-btn" id="asBtnSpeaker" type="button" aria-label="Toggle spoken replies" aria-pressed="true">
+          <svg class="ic-spk-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+          <svg class="ic-spk-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>
+        </button>
+        <button class="as-dock-btn" id="asBtnClear" type="button" aria-label="Reset session" title="New overlay session">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12a8 8 0 0 1 14.3-4.9L20 9M20 4v5h-5M20 12a8 8 0 0 1-14.3 4.9L4 15"/></svg>
+        </button>
+      </div>
+
+      <div class="as-text-dock" id="asTextDock" hidden>
+        <button class="as-dock-btn" id="asBtnBackVoice" type="button" aria-label="Switch to voice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+        </button>
+        <textarea id="asInput" rows="1" placeholder="Ask EVOXA anything…" autocomplete="off"></textarea>
+        <button class="as-send-btn" id="asBtnSend" type="button" aria-label="Send message">
+          <svg class="ic-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+          <svg class="ic-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2.2"/></svg>
+        </button>
+      </div>
+    </footer>
+  </section>
+</div>
+
+<script src="js/brand.js"></script>
+<script src="js/markdown.js"></script>
+<script src="js/bridge.js"></script>
+<script src="js/hearing.js"></script>
+<script src="js/conversation_controller.js"></script>
+<script src="js/temporal.js"></script>
+<script src="js/agent_brains.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/mcp_client.js"></script>
+<script src="js/tools_engine.js"></script>
+<script src="js/jarvis.js"></script>
+<script src="js/computer_use.js"></script>
+<script src="js/assistant.js"></script>
+</body>
+</html>

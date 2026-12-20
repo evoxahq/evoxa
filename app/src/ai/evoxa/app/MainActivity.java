@@ -12,6 +12,7 @@ import android.app.RemoteInput;
 import android.content.Context;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -21,7 +22,10 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.AssetManager;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.hardware.camera2.CameraManager;
+import android.location.Location;
+import android.location.LocationManager;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
@@ -47,12 +51,25 @@ import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
+import android.telephony.TelephonyManager;
+
+import ai.evoxa.app.hearing.EvoxaHearingEngine;
+import ai.evoxa.app.voice.EvoxaVoiceSessionManager;
+import ai.evoxa.app.voice.LiveModelRegistry;
+import ai.evoxa.app.voice.VoiceMode;
+import ai.evoxa.app.voice.VoiceSessionState;
+import ai.evoxa.app.voice.VoiceFloatingControls;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -94,6 +111,9 @@ public class MainActivity extends Activity {
     private static final int REQ_PERMS = 42;
 
     private VrmAvatarView web;
+    private android.widget.FrameLayout manualBrowserHost;
+    private android.widget.FrameLayout offscreenAiHost;
+    private BrowserEngine browserEngine;
     private AvatarController avatar;
     private TtsLipSync voice;
     private Runnable speakStartTimeout;
@@ -122,6 +142,7 @@ public class MainActivity extends Activity {
     private boolean pendingVoiceCommand = false;
     private boolean pendingFocusInput = false;
     private boolean pageReady = false;
+    private static volatile MainActivity sInstance = null;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, HttpURLConnection> httpConns = new ConcurrentHashMap<>();
@@ -130,10 +151,23 @@ public class MainActivity extends Activity {
 
     private Runnable wakeRestart = null;
     private Runnable listenStart = null;
+    private int wakeRestartFailures = 0;
+    private static final int MAX_WAKE_RESTART_FAILURES = 5;
+    private BroadcastReceiver lifecycleRx = null;
+    private volatile boolean callInProgress = false;
 
     private static final int REQ_MIC = 43;
     private static final int REQ_VOICE_INPUT = 44;
     private static final int REQ_CONTACTS = 45;
+    private static final int REQ_MEDIA_FILES = 46;
+    private static final int REQ_FILE_CHOOSER = 47;
+    private static final int REQ_LOCATION = 48;
+    private static final int REQ_ROLE_ASSISTANT = 49;
+    private ValueCallback<Uri[]> filePathCallback;
+    private int lastKbPx = -1;
+    private int lastTopInsetCss = -1;
+    private int lastBotInsetCss = -1;
+    private ViewTreeObserver.OnGlobalLayoutListener imeLayoutListener;
     static final String ACTION_STOP = "ai.evoxa.app.STOP";
     private static final String VOICE_PREFS = "evoxa_voice";
     private static final String K_SYSTEM_STT = "system_stt";
@@ -191,6 +225,8 @@ public class MainActivity extends Activity {
                 speaking = false;
                 lastUtteranceId = "";
                 stopBargeMonitor();
+                EvoxaCore.get(MainActivity.this).audio().stopAndCancelAll("notification_stop");
+                EvoxaCore.get(MainActivity.this).voiceSession().endSession("notification_stop");
                 if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
                 if (voice != null) voice.stop();
                 emit("tts", "{\"state\":\"stopped\"}");
@@ -202,21 +238,24 @@ public class MainActivity extends Activity {
 
     private final ModelDownloader.Listener modelListener = new ModelDownloader.Listener() {
         @Override
-        public void onProgress(long bytes, long total, int percent) {
-            emit("model", "{\"state\":\"downloading\",\"bytes\":" + bytes
-                    + ",\"total\":" + total + ",\"percent\":" + percent + "}");
+        public void onProgress(String modelId, long bytes, long total, int percent, long speedBps) {
+            emit("model", "{\"type\":\"progress\",\"modelId\":" + q(modelId)
+                    + ",\"state\":\"downloading\",\"bytes\":" + bytes
+                    + ",\"total\":" + total + ",\"percent\":" + percent
+                    + ",\"speedBps\":" + speedBps + "}");
         }
 
         @Override
-        public void onState(String state) {
+        public void onState(String modelId, String state) {
             emit("model", modelStatusJson());
         }
 
         @Override
-        public void onError(String code, String message) {
+        public void onError(String modelId, String code, String message) {
             try {
                 JSONObject o = new JSONObject(modelStatusJson());
                 JSONObject err = new JSONObject();
+                err.put("modelId", modelId != null ? modelId : "");
                 err.put("code", code);
                 err.put("message", message);
                 o.put("error", err);
@@ -230,19 +269,37 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        sInstance = this;
         loadVoicePrefs();
-        getWindow().setStatusBarColor(Color.parseColor("#04060C"));
-        getWindow().setNavigationBarColor(Color.parseColor("#04060C"));
+        configureEdgeToEdge();
 
         web = new VrmAvatarView(this);
-        setContentView(web);
+        android.widget.FrameLayout rootContainer = new android.widget.FrameLayout(this);
+        rootContainer.addView(web, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        offscreenAiHost = new android.widget.FrameLayout(this);
+        offscreenAiHost.setClickable(false);
+        offscreenAiHost.setFocusable(false);
+        offscreenAiHost.setTranslationX(50000f);
+        rootContainer.addView(offscreenAiHost, new android.widget.FrameLayout.LayoutParams(1080, 1600));
+        manualBrowserHost = new android.widget.FrameLayout(this);
+        manualBrowserHost.setVisibility(View.GONE);
+        manualBrowserHost.setBackgroundColor(Color.WHITE);
+        rootContainer.addView(manualBrowserHost, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(rootContainer);
+        browserEngine = new BrowserEngine(this, manualBrowserHost, offscreenAiHost, (type, json) -> emit(type, json));
+        installKeyboardInsetObserver();
         avatar = new AvatarController(web);
         web.addJavascriptInterface(avatar, "EvoxaAvatarNative");
         web.addJavascriptInterface(new Bridge(), "EvoxaNative");
 
-        modelStore = new ModelStore(this);
-        llm = EngineFactory.create(this, modelStore);
-        modelDownloader = new ModelDownloader(this, modelStore, modelListener);
+        EvoxaCore core = EvoxaCore.get(this);
+        modelStore = core.models();
+        llm = core.llm();
+        modelDownloader = core.downloader(modelListener);
         registerDiagReceiver();
         // A force-stop clears every AlarmManager entry, so rebuild schedules
         // from storage whenever the app starts again.
@@ -264,6 +321,8 @@ public class MainActivity extends Activity {
                 registerReceiver(waRx, waFilter);
             }
         } catch (Exception ignored) { }
+
+        registerVoiceLifecycleReceiver();
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -303,6 +362,13 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
                 emit("ready", "{\"native\":true}");
+                if (lastTopInsetCss >= 0 || lastBotInsetCss >= 0) {
+                    emit("insets", "{\"top\":" + Math.max(0, lastTopInsetCss)
+                            + ",\"bottom\":" + Math.max(0, lastBotInsetCss) + "}");
+                }
+                if (lastKbPx >= 0) {
+                    emit("ime", "{\"height\":" + lastKbPx + ",\"visible\":" + (lastKbPx > 0) + "}");
+                }
                 main.postDelayed(new Runnable() {
                     @Override public void run() { deliverPendingLaunch(); }
                 }, 320);
@@ -310,6 +376,60 @@ public class MainActivity extends Activity {
         });
 
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePathCallback != null) {
+                    try { filePathCallback.onReceiveValue(null); } catch (Exception ignored) { }
+                    filePathCallback = null;
+                }
+                filePathCallback = callback;
+                try {
+                    String[] accepts = params != null ? params.getAcceptTypes() : null;
+                    boolean wantImageOnly = false;
+                    if (accepts != null && accepts.length > 0) {
+                        boolean hasAny = false;
+                        boolean allImage = true;
+                        for (String a : accepts) {
+                            if (a == null || a.trim().isEmpty()) continue;
+                            hasAny = true;
+                            if (!a.trim().toLowerCase(Locale.ROOT).startsWith("image/")) {
+                                allImage = false;
+                                break;
+                            }
+                        }
+                        wantImageOnly = hasAny && allImage;
+                    }
+                    Intent intent = null;
+                    if (wantImageOnly && Build.VERSION.SDK_INT >= 33) {
+                        intent = new Intent("android.provider.action.PICK_IMAGES");
+                        intent.setType("image/*");
+                    } else if (wantImageOnly) {
+                        intent = new Intent(Intent.ACTION_GET_CONTENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType("image/*");
+                    } else {
+                        intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                        intent.setType("*/*");
+                    }
+                    startActivityForResult(intent, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    try {
+                        Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                        fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                        fallback.setType("*/*");
+                        startActivityForResult(fallback, REQ_FILE_CHOOSER);
+                        return true;
+                    } catch (Exception ignored) {
+                        if (filePathCallback != null) {
+                            filePathCallback.onReceiveValue(null);
+                            filePathCallback = null;
+                        }
+                        return false;
+                    }
+                }
+            }
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> {
@@ -337,6 +457,7 @@ public class MainActivity extends Activity {
         web.clearCache(true);
         web.loadUrl("https://" + HOST + "/index.html");
 
+        EvoxaCore.get(this).voiceSession().addEventSink(mainVoiceSink);
         handleLaunchIntent(getIntent());
         CommandNotifier.ensureIfEnabled(this);
 
@@ -401,6 +522,16 @@ public class MainActivity extends Activity {
         String command = intent.getStringExtra(CommandNotifier.EXTRA_COMMAND);
         boolean voice = intent.getBooleanExtra(CommandNotifier.EXTRA_MIC, false);
         boolean focus = intent.getBooleanExtra("evoxa_focus_input", false);
+        String openTab = intent.getStringExtra("open_tab");
+        if (openTab != null && !openTab.isEmpty()) {
+            intent.removeExtra("open_tab");
+            final String tabArg = openTab;
+            main.postDelayed(() -> {
+                if (web != null) {
+                    web.evaluateJavascript("window.EvoxaOpenTab&&window.EvoxaOpenTab(" + JSONObject.quote(tabArg) + ")", null);
+                }
+            }, pageReady ? 80 : 650);
+        }
         try {
             Bundle results = RemoteInput.getResultsFromIntent(intent);
             if (results != null) {
@@ -413,6 +544,15 @@ public class MainActivity extends Activity {
         if (command != null && command.trim().length() > 0) pendingCommand = command.trim();
         if (voice) pendingVoiceCommand = true;
         if (focus) pendingFocusInput = true;
+        try {
+            android.content.SharedPreferences floatingPrefs =
+                    getSharedPreferences(VoiceFloatingControls.PREFS, MODE_PRIVATE);
+            String queued = floatingPrefs.getString(VoiceFloatingControls.KEY_PENDING_TEXT, "");
+            if (pendingCommand == null && queued != null && !queued.trim().isEmpty()) {
+                pendingCommand = queued.trim();
+                floatingPrefs.edit().remove(VoiceFloatingControls.KEY_PENDING_TEXT).apply();
+            }
+        } catch (Exception ignored) { }
 
         // Consume once so a configuration change cannot replay the command.
         intent.removeExtra(CommandNotifier.EXTRA_COMMAND);
@@ -459,11 +599,93 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Delivers text typed in the floating pill into the live WebView chat without opening the app. */
+    public static boolean deliverExternalCommandFromFloating(String text) {
+        MainActivity a = sInstance;
+        if (a == null || a.web == null || !a.pageReady || text == null || text.trim().isEmpty()) return false;
+        final String cmd = text.trim();
+        a.web.post(() -> {
+            try {
+                a.web.evaluateJavascript(
+                        "window.EvoxaExternalCommand&&window.EvoxaExternalCommand(" + JSONObject.quote(cmd) + ")", null);
+            } catch (Throwable ignored) { }
+        });
+        return true;
+    }
+
+    /**
+     * Keeps an active voice session alive when the app leaves the foreground:
+     * starts the microphone foreground service (which shows the floating
+     * Interrupt/Mute/End controls) instead of tearing the session down.
+     * Returns false when there is no preservable session.
+     */
+    private void startBackgroundVoiceService() {
+        try {
+            Intent bg = new Intent(this, EvoxaService.class);
+            bg.setAction(EvoxaService.ACTION_BG_VOICE_START);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(bg);
+            else startService(bg);
+        } catch (Throwable t) {
+            Log.w("Evoxa", "startBackgroundVoiceService failed", t);
+        }
+    }
+
+    private boolean preserveVoiceSessionForBackground() {
+        try {
+            EvoxaVoiceSessionManager vs = EvoxaCore.get(this).voiceSession();
+            long sid = vs.getActiveSessionId();
+            VoiceSessionState st = vs.getState();
+            boolean active = sid > 0L && st != null && st != VoiceSessionState.IDLE
+                    && st != VoiceSessionState.CLOSED
+                    && st != VoiceSessionState.CONNECTION_FAILED
+                    && st != VoiceSessionState.MICROPHONE_FAILED;
+            if (!active || !hasMic()) return false;
+            startBackgroundVoiceService();
+            // Show directly from the still-foreground activity as well: this is
+            // the reliable trigger (service delivery is a backstop), and the
+            // pill is guarded to a single instance.
+            try { VoiceFloatingControls.show(this); } catch (Throwable ignored) { }
+            return true;
+        } catch (Throwable t) {
+            Log.w("Evoxa", "preserveVoiceSessionForBackground failed", t);
+            return false;
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (wakeWant && !speaking) startWake();
+        EvoxaService.setMainVisible(true);
+        try {
+            if (VoiceFloatingControls.isPermanentEnabled(this)) VoiceFloatingControls.show(this);
+        } catch (Throwable ignored) { }
+        try {
+            if (EvoxaCore.get(this).isWakeEnabled()) {
+                // Only disarm a background wake service that is actually running. Sending a
+                // stop startService() to a non-running service right before startWakeService()
+                // races with startForegroundService() and can make the service stop itself
+                // before startForeground(), which Android kills as a foreground-service timeout.
+                if (EvoxaService.isBackgroundWakeArmed()) {
+                    Intent disarm = new Intent(this, EvoxaService.class);
+                    disarm.setAction(EvoxaService.ACTION_BG_WAKE_STOP);
+                    startService(disarm);
+                }
+                wakeWant = true;
+            }
+        } catch (Exception ignored) { }
+        if (wakeWant && !speaking) {
+            // A preserved background session owns the mic: wake restart would
+            // preempt and kill it. The session itself resumes wake on end.
+            boolean sessionActive = false;
+            try { sessionActive = EvoxaCore.get(this).voiceSession().getActiveSessionId() > 0L; }
+            catch (Exception ignored) { }
+            if (!sessionActive) startWake();
+        }
+        EvoxaVoiceSessionManager vs = EvoxaCore.get(this).voiceSession();
+        vs.addEventSink(mainVoiceSink);
+        vs.emitStatusToSinks();
+        emit("assistantStatus", EvoxaCore.get(this).assistantStatusJson().toString());
     }
 
     @Override
@@ -478,10 +700,20 @@ public class MainActivity extends Activity {
                 } else if (pendingMicStart) {
                     pendingMicStart = false;
                     startListening();
+                } else {
+                    EvoxaVoiceSessionManager vs = EvoxaCore.get(MainActivity.this).voiceSession();
+                    if (vs.isAwaitingMicPermission() || vs.getState() == VoiceSessionState.MICROPHONE_FAILED) {
+                        vs.startSession(currentUiSource, pendingLiveContinuous || continuousListen);
+                    }
                 }
             } else if (requestCode == REQ_MIC) {
                 pendingMicStart = false;
                 pendingWakeStart = false;
+                EvoxaVoiceSessionManager vs = EvoxaCore.get(MainActivity.this).voiceSession();
+                if (vs.getActiveSessionId() > 0L || vs.isAwaitingMicPermission()
+                        || vs.getState() == VoiceSessionState.MICROPHONE_FAILED) {
+                    vs.onMicPermissionDenied("Microphone permission was denied.");
+                }
                 emit("stt", "{\"state\":\"denied\"}");
             }
         }
@@ -490,10 +722,38 @@ public class MainActivity extends Activity {
                     == PackageManager.PERMISSION_GRANTED;
             emit("contacts", "{\"granted\":" + granted + "}");
         }
+        if (requestCode == REQ_LOCATION) {
+            boolean granted = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
+            emit("location", "{\"granted\":" + granted + "}");
+        }
+        if (requestCode == REQ_MEDIA_FILES) {
+            boolean granted = ai.evoxa.app.capabilities.CapabilityPermissionsChecker
+                    .hasMediaFilesAccess(MainActivity.this);
+            emit("capabilityPerms", "{\"mediaFiles\":" + granted + "}");
+        }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE_CHOOSER) {
+            Uri[] result = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                    ClipData cd = data.getClipData();
+                    int n = cd.getItemCount();
+                    result = new Uri[n];
+                    for (int i = 0; i < n; i++) result[i] = cd.getItemAt(i).getUri();
+                } else if (data.getData() != null) {
+                    result = new Uri[]{ data.getData() };
+                }
+            }
+            if (filePathCallback != null) {
+                try { filePathCallback.onReceiveValue(result); } catch (Exception ignored) { }
+                filePathCallback = null;
+            }
+            return;
+        }
         if (requestCode == REQ_VOICE_INPUT) {
             systemDialogOpen = false;
             manualWant = false;
@@ -511,23 +771,300 @@ public class MainActivity extends Activity {
             emit("stt", "{\"state\":\"idle\"}");
             return;
         }
+        if (requestCode == REQ_ROLE_ASSISTANT) {
+            emit("assistantStatus", EvoxaCore.get(this).assistantStatusJson().toString());
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
     }
 
     @Override
     protected void onPause() {
         resumed = false;
-        // Keep wake-word listening alive in the background via the foreground
-        // service. Manual listening still stops normally, except while a
-        // permission prompt or the system voice screen is on top of us.
-        if (!wakeWant && !continuousListen && !pendingMicStart && !pendingWakeStart && !systemDialogOpen) {
+        EvoxaService.setMainVisible(false);
+        boolean keepBgWake = EvoxaCore.get(this).isWakeEnabled();
+        // An active voice session keeps working in the background under the
+        // microphone foreground service (floating Interrupt/Mute/End shown by
+        // the service); only the UI sink detaches. onResume reattaches it.
+        boolean preserved = preserveVoiceSessionForBackground();
+        EvoxaCore.get(this).voiceSession().removeEventSink(mainVoiceSink);
+        if (!preserved) {
+            EvoxaCore.get(this).voiceSession().endSession("activity_backgrounded");
+        }
+        if (preserved) {
+            // Mic is owned by the preserved session: no wake recognizer, no legacy stop.
+            wakeWant = false;
+            wakeMode = false;
+        } else if (keepBgWake && hasMic()) {
+            // Transfer wake-word ownership to EvoxaService so "Hey EVOXA" works reliably in background
+            // and opens the translucent Assistant Overlay rather than bringing MainActivity to front.
+            wakeWant = false;
+            wakeMode = false;
+            stopSpeechRecognition();
+            try {
+                Intent bg = new Intent(this, EvoxaService.class);
+                bg.setAction(EvoxaService.ACTION_BG_WAKE_START);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(bg);
+                else startService(bg);
+            } catch (Exception ignored) { }
+        } else if (!wakeWant && !continuousListen && !pendingMicStart && !pendingWakeStart && !systemDialogOpen) {
             stopSpeechRecognition();
         }
         super.onPause();
     }
 
+    private void configureEdgeToEdge() {
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) {
+            getWindow().setStatusBarContrastEnforced(false);
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+    }
+
+    private void applySystemBarAppearance(boolean light) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController ctrl = getWindow().getInsetsController();
+            if (ctrl != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                ctrl.setSystemBarsAppearance(light ? mask : 0, mask);
+            }
+        } else {
+            int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            if (light) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            getWindow().getDecorView().setSystemUiVisibility(flags);
+        }
+    }
+
+    private void installKeyboardInsetObserver() {
+        if (web == null) return;
+        web.setOnApplyWindowInsetsListener((v, insets) -> {
+            updateInsetsFromWindowInsets(insets);
+            if (Build.VERSION.SDK_INT >= 30) {
+                return WindowInsets.CONSUMED;
+            }
+            return insets.consumeSystemWindowInsets();
+        });
+        if (Build.VERSION.SDK_INT >= 30) {
+            web.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                    WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                @Override
+                public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> runningAnimations) {
+                    updateInsetsFromWindowInsets(insets);
+                    return insets;
+                }
+
+                @Override
+                public void onEnd(WindowInsetsAnimation animation) {
+                    WindowInsets root = web.getRootWindowInsets();
+                    if (root != null) updateInsetsFromWindowInsets(root);
+                }
+            });
+        }
+        imeLayoutListener = () -> {
+            if (web == null) return;
+            WindowInsets root = web.getRootWindowInsets();
+            if (root != null) {
+                updateInsetsFromWindowInsets(root);
+            } else {
+                updateKeyboardInsetFallback();
+            }
+        };
+        web.getViewTreeObserver().addOnGlobalLayoutListener(imeLayoutListener);
+    }
+
+    private void updateInsetsFromWindowInsets(WindowInsets insets) {
+        if (insets == null || web == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        if (density <= 0f) density = 1f;
+        int topPx = 0;
+        int navBotPx = 0;
+        int rawKbPx = 0;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets sysTop = insets.getInsets(
+                    WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout());
+            android.graphics.Insets sysNav = insets.getInsets(WindowInsets.Type.navigationBars());
+            android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            topPx = Math.max(0, sysTop.top);
+            navBotPx = Math.max(0, sysNav.bottom);
+            boolean imeVisible = insets.isVisible(WindowInsets.Type.ime())
+                    || ime.bottom > navBotPx + Math.round(48f * density);
+            rawKbPx = imeVisible ? Math.max(0, ime.bottom) : 0;
+        } else {
+            topPx = Math.max(0, insets.getSystemWindowInsetTop());
+            navBotPx = Math.max(0, insets.getStableInsetBottom());
+            int curBot = Math.max(0, insets.getSystemWindowInsetBottom());
+            if (curBot > navBotPx + Math.round(72f * density)) {
+                rawKbPx = curBot;
+            }
+        }
+        publishSystemAndImeInsets(topPx, navBotPx, rawKbPx, density);
+    }
+
+    private void updateKeyboardInsetFallback() {
+        if (web == null || web.getHeight() <= 0) return;
+        Rect r = new Rect();
+        web.getWindowVisibleDisplayFrame(r);
+        int[] loc = new int[2];
+        web.getLocationOnScreen(loc);
+        int webBottom = loc[1] + web.getHeight();
+        int rawKbPx = Math.max(0, webBottom - r.bottom);
+        float density = getResources().getDisplayMetrics().density;
+        if (density <= 0f) density = 1f;
+        int filtered = (rawKbPx >= Math.round(72f * density)) ? rawKbPx : 0;
+        publishSystemAndImeInsets(Math.max(0, r.top), Math.max(0, lastBotInsetCss), filtered, density);
+    }
+
+    private void publishSystemAndImeInsets(int topPx, int navBotPx, int rawKbPx, float density) {
+        int topCss = Math.max(0, Math.round(topPx / density));
+        int botCss = Math.max(0, Math.round(navBotPx / density));
+        int cssKb = (rawKbPx >= Math.round(48f * density)) ? Math.round(rawKbPx / density) : 0;
+        if (topCss != lastTopInsetCss || botCss != lastBotInsetCss) {
+            lastTopInsetCss = topCss;
+            lastBotInsetCss = botCss;
+            emit("insets", "{\"top\":" + topCss + ",\"bottom\":" + botCss + "}");
+        }
+        if (cssKb != lastKbPx) {
+            lastKbPx = cssKb;
+            emit("ime", "{\"height\":" + cssKb + ",\"visible\":" + (cssKb > 0) + "}");
+        }
+    }
+
+    /**
+     * Phone calls, headphone removal and screen lock must never leave a Live session or
+     * TTS talking to an empty room. We tear the audio path down, report the reason to the
+     * shared Chat UI, and leave wake-word ownership in a safe state.
+     */
+    private void registerVoiceLifecycleReceiver() {
+        try {
+            lifecycleRx = new BroadcastReceiver() {
+                @Override public void onReceive(Context context, Intent intent) {
+                    if (intent == null || intent.getAction() == null) return;
+                    String action = intent.getAction();
+                    if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                        handleVoiceLifecycleInterruption("screen_locked", "Screen turned off.");
+                    } else if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(action)) {
+                        handleVoiceLifecycleInterruption("audio_route_changed", "Headphones or audio output disconnected.");
+                    } else if (Intent.ACTION_HEADSET_PLUG.equals(action)) {
+                        if (intent.getIntExtra("state", 0) == 0) {
+                            handleVoiceLifecycleInterruption("headset_disconnected", "Headset unplugged.");
+                        }
+                    } else if (TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(action)) {
+                        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) return;
+                        String state = intent.getStringExtra(TelephonyManager.EXTRA_STATE);
+                        boolean active = TelephonyManager.EXTRA_STATE_RINGING.equals(state)
+                                || TelephonyManager.EXTRA_STATE_OFFHOOK.equals(state);
+                        if (active && !callInProgress) {
+                            callInProgress = true;
+                            handleVoiceLifecycleInterruption("phone_call", "Phone call in progress.");
+                            pauseWakeForCall();
+                        } else if (!active && callInProgress) {
+                            callInProgress = false;
+                            resumeWakeAfterCall();
+                        }
+                    }
+                }
+            };
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            f.addAction(Intent.ACTION_HEADSET_PLUG);
+            f.addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(lifecycleRx, f, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(lifecycleRx, f);
+            }
+        } catch (Throwable t) {
+            lifecycleRx = null;
+            Log.w("Evoxa", "voice lifecycle receiver unavailable", t);
+        }
+    }
+
+    private void handleVoiceLifecycleInterruption(String reason, String detail) {
+        try {
+            EvoxaVoiceSessionManager vs = EvoxaCore.get(this).voiceSession();
+            boolean hadVoice = vs.getActiveSessionId() > 0L || vs.getState() != VoiceSessionState.IDLE;
+            if (hadVoice) vs.endSession(reason);
+            boolean wasWake = wakeMode || wakeWant;
+            boolean wasManual = manualWant;
+            if (wasWake || wasManual) {
+                wakeWant = false;
+                wakeMode = false;
+                manualWant = false;
+                clearRestarts();
+                EvoxaCore.get(this).hearing().stopSession(false);
+            }
+            stopBargeMonitor();
+            speakSeq++;
+            boolean wasSpeaking = speaking;
+            speaking = false;
+            lastUtteranceId = "";
+            EvoxaCore.get(this).audio().stopAndCancelAll(reason);
+            if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+            if (voice != null) { try { voice.stop(); } catch (Exception ignored) { } }
+            if (wasSpeaking) emit("tts", "{\"state\":\"stopped\"}");
+            if (hadVoice || wasSpeaking || wasWake || wasManual) {
+                JSONObject o = new JSONObject();
+                o.put("interrupted", true);
+                o.put("reason", reason);
+                o.put("detail", detail == null ? "" : detail);
+                emit("voiceLifecycle", o.toString());
+            }
+        } catch (Throwable t) {
+            Log.w("Evoxa", "voice lifecycle interruption handling failed", t);
+        }
+    }
+
+    private void pauseWakeForCall() {
+        try {
+            if (!resumed) {
+                Intent bg = new Intent(this, EvoxaService.class);
+                bg.setAction(EvoxaService.ACTION_BG_WAKE_STOP);
+                startService(bg);
+            }
+            EvoxaCore.get(this).hearing().stopSession(false);
+        } catch (Throwable ignored) { }
+    }
+
+    private void resumeWakeAfterCall() {
+        try {
+            if (!EvoxaCore.get(this).isWakeEnabled() || !hasMic()) return;
+            if (resumed) {
+                startWake();
+            } else {
+                Intent bg = new Intent(this, EvoxaService.class);
+                bg.setAction(EvoxaService.ACTION_BG_WAKE_START);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(bg);
+                else startService(bg);
+            }
+        } catch (Throwable ignored) { }
+    }
+
     @Override
     protected void onDestroy() {
+        if (sInstance == this) sInstance = null;
+        if (web != null && imeLayoutListener != null) {
+            try { web.getViewTreeObserver().removeOnGlobalLayoutListener(imeLayoutListener); } catch (Exception ignored) { }
+            imeLayoutListener = null;
+        }
+        if (filePathCallback != null) {
+            try { filePathCallback.onReceiveValue(null); } catch (Exception ignored) { }
+            filePathCallback = null;
+        }
         if (diagRx != null) {
             try {
                 unregisterReceiver(diagRx);
@@ -537,17 +1074,35 @@ public class MainActivity extends Activity {
         }
         try { unregisterReceiver(stopRx); } catch (Exception ignored) { }
         try { unregisterReceiver(waRx); } catch (Exception ignored) { }
+        if (lifecycleRx != null) {
+            try { unregisterReceiver(lifecycleRx); } catch (Exception ignored) { }
+            lifecycleRx = null;
+        }
         stopBargeMonitor();
-        if (modelDownloader != null) modelDownloader.cancel();
+        EvoxaService.setMainVisible(false);
         if (llm != null) {
             try {
-                llm.close();
-            } catch (Exception ignored) {
-            }
+                // Keep shared EvoxaCore engine alive for background Assistant sessions; only cancel active gen
+                llm.cancel();
+            } catch (Exception ignored) { }
         }
         llmWork.shutdownNow();
-        stopSpeechRecognition();
-        stopWakeService();
+        boolean preserved = preserveVoiceSessionForBackground();
+        EvoxaCore.get(this).voiceSession().removeEventSink(mainVoiceSink);
+        if (!preserved) {
+            stopSpeechRecognition();
+            EvoxaCore.get(this).voiceSession().endSession("activity_destroyed");
+            if (EvoxaCore.get(this).isWakeEnabled() && hasMic()) {
+                try {
+                    Intent bg = new Intent(this, EvoxaService.class);
+                    bg.setAction(EvoxaService.ACTION_BG_WAKE_START);
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(bg);
+                    else startService(bg);
+                } catch (Exception ignored) { }
+            } else {
+                stopWakeService();
+            }
+        }
         if (speakStartTimeout != null) {
             main.removeCallbacks(speakStartTimeout);
             speakStartTimeout = null;
@@ -564,6 +1119,10 @@ public class MainActivity extends Activity {
             try { c.disconnect(); } catch (Exception ignored) { }
         }
         httpConns.clear();
+        if (browserEngine != null) {
+            browserEngine.destroy();
+            browserEngine = null;
+        }
         super.onDestroy();
     }
 
@@ -607,12 +1166,14 @@ public class MainActivity extends Activity {
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) {
                         if (!id.equals(lastUtteranceId)) return;
+                        EvoxaCore.get(MainActivity.this).hearing().notifyTtsState(true);
                         if (voice != null) voice.speechStarted(id);
                         startBargeMonitor();
                         emit("tts", "{\"state\":\"start\"}");
                     }
                     @Override public void onDone(String id) {
                         if (!id.equals(lastUtteranceId)) return;
+                        EvoxaCore.get(MainActivity.this).hearing().notifyTtsState(false);
                         if (voice != null) voice.speechEnded();
                         stopBargeMonitor();
                         speaking = false;
@@ -620,6 +1181,7 @@ public class MainActivity extends Activity {
                     }
                     @Override public void onError(String id) {
                         if (!id.equals(lastUtteranceId)) return;
+                        EvoxaCore.get(MainActivity.this).hearing().notifyTtsState(false);
                         if (voice != null) voice.speechEnded();
                         stopBargeMonitor();
                         speaking = false;
@@ -627,6 +1189,7 @@ public class MainActivity extends Activity {
                     }
                     @Override public void onStop(String id, boolean interrupted) {
                         if (!id.equals(lastUtteranceId)) return;
+                        EvoxaCore.get(MainActivity.this).hearing().notifyTtsState(false);
                         if (voice != null) voice.speechEnded();
                         stopBargeMonitor();
                         speaking = false;
@@ -646,101 +1209,113 @@ public class MainActivity extends Activity {
      * the turn. Everything is best-effort; if AudioRecord is unavailable the
      * feature silently disables itself.
      */
+    private volatile String currentUiSource = "chat_composer";
+    private volatile boolean pendingLiveContinuous = false;
+
+    private final EvoxaVoiceSessionManager.EventSink mainVoiceSink = (eventName, payload) -> {
+        if (payload != null) emit(eventName, payload.toString());
+    };
+
+    private final EvoxaHearingEngine.Sink mainHearingSink = new EvoxaHearingEngine.Sink() {
+        @Override public void onState(EvoxaHearingEngine.State st, String ui, long sid, Bundle meta) {
+            recognizing = (st == EvoxaHearingEngine.State.LISTENING
+                    || st == EvoxaHearingEngine.State.SPEECH_DETECTED
+                    || st == EvoxaHearingEngine.State.MIC_READY);
+            try {
+                JSONObject o = new JSONObject();
+                o.put("state", st.wire);
+                o.put("uiSource", ui);
+                o.put("sessionId", sid);
+                emit("hearingState", o.toString());
+            } catch (Exception ignored) { }
+
+            if (st == EvoxaHearingEngine.State.REQUESTING_PERMISSION) {
+                pendingMicStart = true;
+                requestMicPermission();
+            } else if (st == EvoxaHearingEngine.State.CHECKING_LANGUAGE) {
+                emit("stt", "{\"state\":\"checking_language\",\"wake\":" + wakeMode + "}");
+            } else if (st == EvoxaHearingEngine.State.RECOVERING) {
+                emit("stt", "{\"state\":\"recovering\",\"wake\":" + wakeMode + "}");
+            } else if (st == EvoxaHearingEngine.State.LISTENING) {
+                emit("stt", "{\"state\":\"listening\",\"wake\":" + wakeMode + "}");
+            } else if (st == EvoxaHearingEngine.State.MIC_READY) {
+                emit("stt", "{\"state\":\"ready\",\"wake\":" + wakeMode + "}");
+            } else if (st == EvoxaHearingEngine.State.SPEECH_DETECTED) {
+                emit("stt", "{\"state\":\"speech\",\"wake\":" + wakeMode + "}");
+            } else if (st == EvoxaHearingEngine.State.TRANSCRIBING || st == EvoxaHearingEngine.State.PROCESSING) {
+                if (!wakeMode) emit("stt", "{\"state\":\"processing\",\"wake\":false}");
+            } else if (st == EvoxaHearingEngine.State.MIC_UNAVAILABLE) {
+                manualWant = false;
+                emit("stt", "{\"state\":\"muted\",\"wake\":false}");
+            } else if (st == EvoxaHearingEngine.State.IDLE || st == EvoxaHearingEngine.State.INTERRUPTED || st == EvoxaHearingEngine.State.COMPLETED) {
+                if ("diagnostic_test".equals(ui)) {
+                    emit("hearingDiagDone", EvoxaCore.get(MainActivity.this).hearing().getDiagnosticsJson().toString());
+                } else {
+                    emit("stt", "{\"state\":\"idle\",\"sessionId\":" + sid + ",\"completed\":" + (st == EvoxaHearingEngine.State.COMPLETED) + "}");
+                }
+            } else if (st == EvoxaHearingEngine.State.BARGE_IN_PENDING) {
+                emit("stt", "{\"state\":\"bargein\",\"confirmed\":false,\"pending\":true,\"sessionId\":" + sid + "}");
+            } else if (st == EvoxaHearingEngine.State.BARGE_IN_REJECTED) {
+                emit("stt", "{\"state\":\"bargein_rejected\",\"confirmed\":false,\"sessionId\":" + sid + "}");
+            }
+        }
+        @Override public void onPartial(String text, long sid, String dl) {
+            if (wakeMode) return;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("text", text);
+                o.put("final", false);
+                o.put("sessionId", sid);
+                o.put("detectedLang", dl != null ? dl : "");
+                emit("speech", o.toString());
+            } catch (Exception ignored) { }
+        }
+        @Override public void onFinal(JSONObject payload) {
+            manualWant = false;
+            try {
+                emit("stt", "{\"state\":\"done\",\"wake\":false}");
+                payload.put("final", true);
+                emit("speech", payload.toString());
+            } catch (Exception ignored) { }
+        }
+        @Override public void onAudioLevel(float levelNorm, double dbFs, String vadState) {
+            emit("level", "{\"v\":" + String.format(Locale.US, "%.3f", levelNorm)
+                    + ",\"dbFs\":" + Math.round(dbFs) + ",\"vad\":" + q(vadState) + "}");
+        }
+        @Override public void onQualityWarning(String code, String message) {
+            logStt("quality: " + code + " - " + message);
+            emit("hearingQuality", "{\"code\":" + q(code) + ",\"message\":" + q(message) + "}");
+        }
+        @Override public void onError(int error, String reason, String ui, long sid) {
+            recognizing = false;
+            manualWant = false;
+            logStt("error " + error + ": " + reason);
+            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                emit("stt", "{\"state\":\"denied\"}");
+            } else if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                emit("stt", "{\"state\":\"empty\",\"wake\":false,\"reason\":" + q(reason) + "}");
+            } else {
+                emit("stt", "{\"state\":\"error\",\"code\":" + error + ",\"reason\":" + q(reason) + ",\"wake\":" + wakeMode + "}");
+            }
+        }
+        @Override public void onWakeHeard(String fullText, String command) {
+            handleWakeTranscript(fullText);
+        }
+        @Override public void onBargeIn(String ui) {
+            triggerBargeIn();
+        }
+    };
+
     private synchronized void startBargeMonitor() {
         if (!bargeInEnabled || systemStt || !hasMic() || !continuousListen) return;
         if (!speaking && !busy) return;
-        if (bargeMonitorRunning) return;
         bargeMonitorRunning = true;
-        Thread t = new Thread(() -> {
-            final int rate = 16000;
-            AudioRecord rec = null;
-            try {
-                int min = AudioRecord.getMinBufferSize(rate,
-                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                int bufSize = Math.max(min, rate / 5 * 2);
-                // The recognizer can still hold the mic right after it is
-                // cancelled. Retry for up to ~3 s instead of giving up on the
-                // first "unavailable" and losing barge-in for the whole turn.
-                boolean recording = false;
-                int attempt = 0;
-                for (; attempt < 20; attempt++) {
-                    if (!bargeMonitorRunning || (!speaking && !busy)) return;
-                    try {
-                        rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                                rate, AudioFormat.CHANNEL_IN_MONO,
-                                AudioFormat.ENCODING_PCM_16BIT, bufSize);
-                        if (rec.getState() == AudioRecord.STATE_INITIALIZED) {
-                            rec.startRecording();
-                            if (rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
-                                recording = true;
-                                break;
-                            }
-                        }
-                    } catch (Exception ignored) { }
-                    try { if (rec != null) rec.release(); } catch (Exception ignored) { }
-                    rec = null;
-                    Thread.sleep(150);
-                }
-                if (!recording || rec == null) {
-                    logStt("barge-in unavailable after " + attempt + " tries");
-                    return;
-                }
-                logStt("barge-in mic ready after " + attempt + " tries");
-                bargeRecord = rec;
-                short[] frame = new short[800]; // 50 ms
-                double floor = 0;
-                int floorFrames = 0;
-                int loudFrames = 0;
-                long started = SystemClock.elapsedRealtime();
-                while (bargeMonitorRunning && (speaking || busy)) {
-                    int n = rec.read(frame, 0, frame.length);
-                    if (n <= 0) { Thread.sleep(30); continue; }
-                    double sum = 0;
-                    for (int i = 0; i < n; i++) {
-                        double v = frame[i];
-                        sum += v * v;
-                    }
-                    double rms = Math.sqrt(sum / Math.max(1, n));
-                    if (floorFrames < 10) {
-                        floor = (floor * floorFrames + rms) / (++floorFrames);
-                        continue;
-                    }
-                    // Give the first third of a second to settle after TTS starts.
-                    if (SystemClock.elapsedRealtime() - started < 400) continue;
-                    double threshold = Math.max(1000, floor * 1.7 + 400);
-                    if (rms > threshold) {
-                        loudFrames++;
-                        if (loudFrames >= 3) { // ~150 ms of continuous voice
-                            logStt("barge-in detected rms=" + (int) rms
-                                    + " floor=" + (int) floor);
-                            triggerBargeIn();
-                            return;
-                        }
-                    } else {
-                        loudFrames = 0;
-                        // Slowly track the room / echo floor.
-                        floor = floor * 0.97 + rms * 0.03;
-                    }
-                }
-            } catch (Exception e) {
-                logStt("barge-in error: " + e.getMessage());
-            } finally {
-                try { if (rec != null) rec.stop(); } catch (Exception ignored) { }
-                try { if (rec != null) rec.release(); } catch (Exception ignored) { }
-                bargeRecord = null;
-                bargeMonitorRunning = false;
-            }
-        }, "evoxa-barge");
-        t.setDaemon(true);
-        t.start();
+        EvoxaCore.get(this).hearing().startBargeMonitor(currentUiSource);
     }
 
     private synchronized void stopBargeMonitor() {
         bargeMonitorRunning = false;
-        AudioRecord rec = bargeRecord;
-        if (rec != null) {
-            try { rec.stop(); } catch (Exception ignored) { }
-        }
+        EvoxaCore.get(this).hearing().stopBargeMonitor();
     }
 
     private void triggerBargeIn() {
@@ -752,10 +1327,11 @@ public class MainActivity extends Activity {
             speaking = false;
             lastUtteranceId = "";
             if (wasSpeaking && tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
+            EvoxaCore.get(this).audio().stopAndCancelAll("barge_in");
             if (voice != null) voice.stop();
             continuousListen = true;
             if (wasSpeaking) emit("tts", "{\"state\":\"stopped\",\"barge\":true}");
-            emit("stt", "{\"state\":\"bargein\",\"wake\":false}");
+            emit("stt", "{\"state\":\"bargein\",\"wake\":false,\"confirmed\":true}");
             startListening();
         });
     }
@@ -773,6 +1349,7 @@ public class MainActivity extends Activity {
                 return;
             }
             tts.stop();
+            EvoxaCore.get(this).audio().stopAndCancelAll("main_tts_preempt");
             if (voice != null) voice.stop();
             EmotionTagParser.Parsed parsed = EmotionTagParser.parse(text);
             String clean = cleanForSpeech(parsed.text);
@@ -994,12 +1571,13 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (wakeMode && wakeWant && !speaking) {
-                    long delay = 350;
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) delay = 280;
-                    else if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) delay = 900;
-                    else if (error == SpeechRecognizer.ERROR_AUDIO) delay = 1200;
-                    else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) delay = 900;
-                    scheduleWakeRestart(delay);
+                    boolean normalSilence = error == SpeechRecognizer.ERROR_NO_MATCH
+                            || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+                    if (normalSilence) {
+                        scheduleWakeRestart(280, false);
+                    } else {
+                        scheduleWakeRestart(0, true);
+                    }
                     return;
                 }
                 if (manualWant && !speaking) {
@@ -1073,7 +1651,7 @@ public class MainActivity extends Activity {
                         if (matchesWake(text)) {
                             handleWakeTranscript(text);
                         } else if (wakeWant && !speaking) {
-                            scheduleWakeRestart(300);
+                            scheduleWakeRestart(300, false);
                         }
                         return;
                     }
@@ -1083,7 +1661,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (wakeMode && wakeWant && !speaking) {
-                    scheduleWakeRestart(350);
+                    scheduleWakeRestart(350, false);
                 } else if (!wakeMode) {
                     if (continuousListen) {
                         continuousMisses++;
@@ -1170,6 +1748,7 @@ public class MainActivity extends Activity {
         if (!wakeMode && !wakeWant) return;
         String command = stripWake(text);
         boolean hadWake = matchesWake(text);
+        if (hadWake) wakeRestartFailures = 0;
         wakeWant = false;
         wakeMode = false;
         manualWant = false;
@@ -1179,13 +1758,15 @@ public class MainActivity extends Activity {
             startWake();
             return;
         }
+        if (!resumed) {
+            EvoxaCore.get(this).invokeAssistantOverlay("wake_word", command, command.isEmpty());
+            return;
+        }
         emit("wake", "{\"command\":" + q(command) + ",\"heard\":" + q(text) + "}");
     }
 
     private void startWake() {
         runMain(() -> {
-            initRecognizer();
-            if (recognizer == null) return;
             if (!hasMic()) {
                 pendingWakeStart = true;
                 pendingMicStart = false;
@@ -1195,15 +1776,19 @@ public class MainActivity extends Activity {
             manualWant = false;
             wakeWant = true;
             wakeMode = true;
+            wakeRestartFailures = 0;
+            currentUiSource = "wake_word";
             startWakeService();
-            scheduleListenStart(0);
+            EvoxaCore.get(this).hearing().startSession("wake_word", true, false, mainHearingSink);
         });
     }
 
     private void startListening() {
+        startListeningForUi("voice_page", continuousListen);
+    }
+
+    private void startListeningForUi(String uiSource, boolean handsFree) {
         runMain(() -> {
-            initRecognizer();
-            if (recognizer == null) return;
             if (!hasMic()) {
                 pendingMicStart = true;
                 pendingWakeStart = false;
@@ -1213,16 +1798,15 @@ public class MainActivity extends Activity {
             wakeWant = false;
             wakeMode = false;
             manualWant = true;
-            listenRetries = 0;
-            manualNoMatch = 0;
-            startTries = 0;
+            currentUiSource = (uiSource != null && !uiSource.isEmpty()) ? uiSource : "chat_composer";
+            continuousListen = handsFree;
             if (continuousListen) startContinuousService();
-            boolean wasSpeaking = speaking;
             if (speaking) {
                 stopBargeMonitor();
                 speakSeq++;
                 speaking = false;
                 lastUtteranceId = "";
+                EvoxaCore.get(this).hearing().notifyTtsState(false);
                 if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
                 if (voice != null) voice.stop();
                 emit("tts", "{\"state\":\"stopped\"}");
@@ -1231,19 +1815,7 @@ public class MainActivity extends Activity {
                 launchSystemVoiceInput();
                 return;
             }
-            // A wake session may still own the recognizer. Cancel it first and
-            // leave a gap so its late callback cannot be read as this request.
-            if (recognizing) {
-                cancelRecognizer();
-                scheduleListenStart(220);
-            } else if (wasSpeaking) {
-                // Some TTS engines keep the audio path busy briefly after stop,
-                // which makes the recognizer hear silence and return NO_MATCH.
-                lastCancelMs = SystemClock.elapsedRealtime();
-                scheduleListenStart(320);
-            } else {
-                scheduleListenStart(0);
-            }
+            EvoxaCore.get(this).hearing().startSession(currentUiSource, false, handsFree, mainHearingSink);
         });
     }
 
@@ -1318,7 +1890,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             recognizing = false;
             if (wakeMode && wakeWant) {
-                scheduleWakeRestart(650);
+                scheduleWakeRestart(650, true);
             } else if (manualWant) {
                 manualWant = false;
                 emit("stt", "{\"state\":\"error\",\"code\":9,\"wake\":false}");
@@ -1327,6 +1899,7 @@ public class MainActivity extends Activity {
     }
 
     private void startContinuousService() {
+        if (!hasMic()) return;
         try {
             Intent i = new Intent(this, EvoxaService.class);
             i.putExtra("continuous", true);
@@ -1336,6 +1909,7 @@ public class MainActivity extends Activity {
     }
 
     private void startWakeService() {
+        if (!hasMic()) return;
         try {
             Intent i = new Intent(this, EvoxaService.class);
             i.putExtra("continuous", false);
@@ -1345,22 +1919,49 @@ public class MainActivity extends Activity {
     }
 
     private void stopWakeService() {
+        try {
+            // NEVER stop the shared service while the permanent pill or a
+            // background voice session needs it: legacy stop paths used to
+            // kill the service (and the pill) on every app close.
+            if (VoiceFloatingControls.isPermanentEnabled(this) || EvoxaService.isBackgroundVoiceActive()) {
+                Intent keep = new Intent(this, EvoxaService.class);
+                keep.setAction(EvoxaService.ACTION_FLOATING_START);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(keep);
+                else startService(keep);
+                return;
+            }
+        } catch (Throwable ignored) { }
         try { stopService(new Intent(this, EvoxaService.class)); } catch (Exception ignored) { }
     }
 
-    private void scheduleWakeRestart(long delay) {
-        if (wakeRestart != null) main.removeCallbacks(wakeRestart);
+    private void scheduleWakeRestart(long delay, boolean failure) {
+        if (wakeRestart != null) {
+            main.removeCallbacks(wakeRestart);
+            wakeRestart = null;
+        }
+        long effectiveDelay = Math.max(0L, delay);
+        if (failure) {
+            wakeRestartFailures++;
+            if (wakeRestartFailures > MAX_WAKE_RESTART_FAILURES) {
+                wakeRestartFailures = 0;
+                wakeMode = false;
+                wakeWant = false;
+                emit("stt", "{\"state\":\"error\",\"code\":9,\"wake\":true,\"reason\":\"wake_stopped_repeated_errors\"}");
+                return;
+            }
+            effectiveDelay = Math.min(30000L, 800L * (1L << (wakeRestartFailures - 1)));
+        } else if (wakeRestartFailures == 0) {
+            effectiveDelay = Math.max(effectiveDelay, 600L);
+        }
         wakeRestart = () -> {
             wakeRestart = null;
             if (wakeWant && wakeMode && !speaking && !recognizing) startSessionNow();
         };
-        main.postDelayed(wakeRestart, delay);
+        main.postDelayed(wakeRestart, effectiveDelay);
     }
 
     private void cancelRecognizer() {
-        if (recognizer != null) {
-            try { recognizer.cancel(); } catch (Exception ignored) { }
-        }
+        EvoxaCore.get(this).hearing().stopSession(false);
         recognizing = false;
         lastCancelMs = SystemClock.elapsedRealtime();
     }
@@ -1465,6 +2066,7 @@ public class MainActivity extends Activity {
                 conn.setConnectTimeout(20000);
                 conn.setReadTimeout(180000);
                 conn.setRequestProperty("Accept-Encoding", "identity");
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36");
                 if (headersJson != null && !headersJson.isEmpty()) {
                     JSONObject h = new JSONObject(headersJson);
                     java.util.Iterator<String> keys = h.keys();
@@ -1507,9 +2109,17 @@ public class MainActivity extends Activity {
                         if (sb.length() > 4 * 1024 * 1024) break;
                         sb.append(buf, 0, r);
                     }
+                    String ra = conn.getHeaderField("Retry-After");
+                    String sid = conn.getHeaderField("Mcp-Session-Id");
                     br.close();
-                    emit("httpBody", "{\"id\":" + q(id) + ",\"status\":" + code + ",\"body\":" + q(sb.toString()) + "}");
-                    emit("httpDone", "{\"id\":" + q(id) + ",\"status\":" + code + "}");
+                    emit("httpBody", "{\"id\":" + q(id) + ",\"status\":" + code
+                            + (ra != null ? ",\"retryAfter\":" + q(ra) : "")
+                            + (sid != null ? ",\"mcpSessionId\":" + q(sid) : "")
+                            + ",\"body\":" + q(sb.toString()) + "}");
+                    emit("httpDone", "{\"id\":" + q(id) + ",\"status\":" + code
+                            + (ra != null ? ",\"retryAfter\":" + q(ra) : "")
+                            + (sid != null ? ",\"mcpSessionId\":" + q(sid) : "")
+                            + "}");
                 }
             } catch (Exception e) {
                 emit("httpDone", "{\"id\":" + q(id) + ",\"error\":" + q(String.valueOf(e.getMessage())) + "}");
@@ -1565,10 +2175,14 @@ public class MainActivity extends Activity {
                 else if (labelN.contains(qq)) score = 70;
                 else if (qq.contains(labelN) && labelN.length() > 2) score = 60;
                 else {
-                    // token overlap
+                    // Token overlap, but only on meaningful tokens: matching on
+                    // "com" turned "openai.com" into the Compass app.
                     String[] qparts = qq.split(" ");
                     int hits = 0;
-                    for (String qp : qparts) { if (qp.length() > 2 && labelN.contains(qp)) hits++; }
+                    for (String qp : qparts) {
+                        if (qp.length() > 3 && !"app".equals(qp) && !"com".equals(qp)
+                                && labelN.contains(qp)) hits++;
+                    }
                     if (hits > 0) score = 40 + Math.min(20, hits * 10);
                 }
                 // common aliases
@@ -1586,7 +2200,7 @@ public class MainActivity extends Activity {
                     bestScore = score; bestPkg = ai.packageName; bestLabel = label;
                 }
             }
-            if (bestPkg == null || bestScore < 40) {
+            if (bestPkg == null || bestScore < 60) {
                 // fallback: try opening as Android intent action for common cases
                 return "{\"ok\":false,\"error\":\"app not found\",\"query\":" + q(query) + "}";
             }
@@ -1809,18 +2423,42 @@ public class MainActivity extends Activity {
     private String modelStatusJson() {
         try {
             int ramMb = deviceRamMb();
-            JSONObject o = new JSONObject();
+            String activeId = modelStore == null ? ModelSpec.ID : modelStore.getActiveModelId();
+            ModelCatalog.Entry activeEntry = ModelCatalog.find(activeId);
+            boolean nativeAvail = LlamaCppEngine.isNativeAvailable();
+            String loadedId = (llm instanceof LlamaCppEngine) ? ((LlamaCppEngine) llm).getLoadedModelId() : "";
+            double lastTps = (llm instanceof LlamaCppEngine) ? ((LlamaCppEngine) llm).getLastTokensPerSec() : 0.0;
+            long lastFt = (llm instanceof LlamaCppEngine) ? ((LlamaCppEngine) llm).getLastFirstTokenMs() : 0L;
+
+            JSONObject o;
+            if (modelStore != null) {
+                o = modelStore.buildCatalogSnapshotJson(
+                        this,
+                        nativeAvail,
+                        loadedId,
+                        modelDownloader != null ? modelDownloader.getActiveDownloadId() : "",
+                        modelDownloader != null ? modelDownloader.getLiveState() : "",
+                        modelDownloader != null ? modelDownloader.getLiveBytes() : -1L,
+                        modelDownloader != null ? modelDownloader.getLiveTotal() : 0L,
+                        modelDownloader != null ? modelDownloader.getLiveSpeedBps() : 0L,
+                        lastTps,
+                        lastFt
+                );
+            } else {
+                o = new JSONObject();
+            }
+
             o.put("engine", llm == null ? "none" : llm.id());
             o.put("engineReady", llm != null && llm.isReady());
-            o.put("model", ModelSpec.ID);
+            o.put("model", activeId);
             o.put("state", modelStore == null ? ModelStore.MISSING : modelStore.state());
-            o.put("bytes", modelStore == null ? 0L : modelStore.bytes());
-            o.put("expected", ModelSpec.SIZE);
-            o.put("sha256", ModelSpec.SHA256);
-            o.put("url", ModelSpec.URL);
+            o.put("bytes", modelStore == null ? 0L : modelStore.bytes(activeId));
+            o.put("expected", activeEntry != null ? activeEntry.sizeBytes : ModelSpec.SIZE);
+            o.put("sha256", activeEntry != null ? activeEntry.sha256 : ModelSpec.SHA256);
+            o.put("url", activeEntry != null ? activeEntry.url : ModelSpec.URL);
             o.put("ramMb", ramMb);
-            o.put("minRamMb", ModelSpec.MIN_RAM_MB);
-            o.put("canRunOnDevice", ramMb >= ModelSpec.MIN_RAM_MB);
+            o.put("minRamMb", activeEntry != null ? activeEntry.minRamMb : ModelSpec.MIN_RAM_MB);
+            o.put("canRunOnDevice", ramMb >= (activeEntry != null ? activeEntry.minRamMb : ModelSpec.MIN_RAM_MB));
             o.put("debug", DiagReceiver.isDebuggable(this));
             o.put("busy", modelDownloader != null && modelDownloader.isRunning());
             JSONObject diag = new JSONObject();
@@ -1855,10 +2493,56 @@ public class MainActivity extends Activity {
             o.put("firstTokenMs", firstTokenMs);
             o.put("totalMs", totalMs);
             o.put("engine", llm.id());
+            if (llm instanceof LlamaCppEngine) {
+                o.put("tokensPerSec", ((LlamaCppEngine) llm).getLastTokensPerSec());
+                o.put("modelId", ((LlamaCppEngine) llm).getLoadedModelId());
+            }
             return o.toString();
         } catch (Exception e) {
             return "{\"type\":\"done\"}";
         }
+    }
+
+    private void llmStartChat(final String modelId, final String system, final String messagesJson,
+                              final String prompt, final int maxTokens, final float temp, final String id) {
+        llmWork.submit(() -> {
+            final long started = SystemClock.elapsedRealtime();
+            try {
+                LlmEngine.Callback cb = new LlmEngine.Callback() {
+                    @Override public void onToken(String token) { emit("llm", llmTokenJson(id, "token", token)); }
+                    @Override public void onDone(String fullText, int tokenCount, long firstTokenMs) {
+                        llmLoaded = true;
+                        emit("llm", llmDoneJson(id, fullText, tokenCount, firstTokenMs, SystemClock.elapsedRealtime() - started));
+                        emit("model", modelStatusJson());
+                    }
+                    @Override public void onError(String code, String message) {
+                        try {
+                            JSONObject o = new JSONObject();
+                            o.put("id", id);
+                            o.put("type", "error");
+                            o.put("code", code);
+                            o.put("message", message);
+                            emit("llm", o.toString());
+                        } catch (Exception ignored) { }
+                    }
+                };
+                if (llm instanceof LlamaCppEngine) {
+                    ((LlamaCppEngine) llm).generateChat(modelId, system, messagesJson, prompt, maxTokens, temp, cb);
+                } else {
+                    if (!llmLoaded) { llm.load(); llmLoaded = true; }
+                    llm.generate(prompt, maxTokens, cb);
+                }
+            } catch (Exception e) {
+                try {
+                    JSONObject o = new JSONObject();
+                    o.put("id", id);
+                    o.put("type", "error");
+                    o.put("code", "native");
+                    o.put("message", String.valueOf(e.getMessage()));
+                    emit("llm", o.toString());
+                } catch (Exception ignored) { }
+            }
+        });
     }
 
     private void llmStart(String prompt, int maxTokens, String id) {
@@ -1919,7 +2603,45 @@ public class MainActivity extends Activity {
         public String ping() { return "pong"; }
 
         @JavascriptInterface
+        public void setSystemBarsLight(final boolean light) {
+            runMain(() -> applySystemBarAppearance(light));
+        }
+
+        @JavascriptInterface
         public String deviceInfo() { return deviceInfoJson(); }
+
+        @JavascriptInterface
+        public String getCoarseLocation() {
+            try {
+                if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    return "{\"ok\":false,\"permissionRequired\":true}";
+                }
+                LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+                if (lm == null) return "{\"ok\":false,\"error\":\"unavailable\"}";
+                Location best = null;
+                for (String prov : lm.getProviders(true)) {
+                    Location l = lm.getLastKnownLocation(prov);
+                    if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                }
+                if (best == null) return "{\"ok\":false,\"error\":\"no cached fix\"}";
+                return "{\"ok\":true,\"lat\":" + best.getLatitude() + ",\"lon\":" + best.getLongitude() + "}";
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":" + q(String.valueOf(e.getMessage())) + "}";
+            }
+        }
+
+        @JavascriptInterface
+        public void requestLocationPermission() {
+            runMain(() -> {
+                if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        == PackageManager.PERMISSION_GRANTED) {
+                    emit("location", "{\"granted\":true}");
+                    return;
+                }
+                requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_LOCATION);
+            });
+        }
 
         @JavascriptInterface
         public void speak(String text) { doSpeak(text); }
@@ -1930,6 +2652,7 @@ public class MainActivity extends Activity {
             speakSeq++;
             speaking = false;
             lastUtteranceId = "";
+            EvoxaCore.get(MainActivity.this).audio().stopAndCancelAll("stop_speaking");
             runMain(() -> {
                 if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
                 if (voice != null) voice.stop();
@@ -1998,6 +2721,7 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     o.put("micMute", false);
                 }
+                o.put("voiceSession", EvoxaCore.get(MainActivity.this).voiceSession().getStatusJson());
                 return o.toString();
             } catch (Exception e) {
                 return "{}";
@@ -2049,12 +2773,168 @@ public class MainActivity extends Activity {
         public void setBargeIn(boolean on) {
             bargeInEnabled = on;
             if (!on) stopBargeMonitor();
+            try { EvoxaCore.get(MainActivity.this).hearing().configure(new JSONObject().put("bargeIn", on)); } catch (Exception ignored) { }
             logStt("bargeIn=" + on);
+        }
+
+        @JavascriptInterface
+        public String hearingConfigure(String json) {
+            try {
+                EvoxaCore.get(MainActivity.this).hearing().configure(new JSONObject(json == null ? "{}" : json));
+            } catch (Exception ignored) { }
+            return EvoxaCore.get(MainActivity.this).hearing().getDiagnosticsJson().toString();
+        }
+
+        @JavascriptInterface
+        public void hearingStart(String uiSource, boolean wake, boolean handsFree) {
+            if (wake) startWake();
+            else startListeningForUi(uiSource, handsFree);
+        }
+
+        @JavascriptInterface
+        public void hearingStop(boolean cancel) {
+            stopSpeechRecognition();
+        }
+
+        @JavascriptInterface
+        public String hearingDiagnostics() {
+            return EvoxaCore.get(MainActivity.this).hearing().getDiagnosticsJson().toString();
+        }
+
+        @JavascriptInterface
+        public void hearingRunDiagnosticTest() {
+            EvoxaCore.get(MainActivity.this).hearing().runDiagnosticSampleTest(mainHearingSink);
+        }
+
+        @JavascriptInterface
+        public String voiceSessionConfigure(String json) {
+            try {
+                return EvoxaCore.get(MainActivity.this).voiceSession()
+                        .configure(new JSONObject(json == null ? "{}" : json)).toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public String voiceModels() {
+            return LiveModelRegistry.toJson().toString();
+        }
+
+        @JavascriptInterface
+        public String voiceSwitchMode(String mode, boolean startImmediately) {
+            return EvoxaCore.get(MainActivity.this).voiceSession()
+                    .switchMode(VoiceMode.fromString(mode), startImmediately).toString();
+        }
+
+        @JavascriptInterface
+        public String voiceStartSession(String uiSource, boolean continuousFollowUp) {
+            currentUiSource = (uiSource != null && !uiSource.isEmpty()) ? uiSource : "voice_page";
+            pendingLiveContinuous = continuousFollowUp;
+            EvoxaVoiceSessionManager vs = EvoxaCore.get(MainActivity.this).voiceSession();
+            String res = vs.startSession(currentUiSource, continuousFollowUp).toString();
+            // Start the microphone FGS NOW, while the app is still in the
+            // foreground: starting it later from background/destroy is blocked
+            // by Android, which left pills unshown and sessions stranded.
+            if (vs.getActiveSessionId() > 0L) startBackgroundVoiceService();
+            if (!hasMic()) {
+                // Truthful permission flow: the manager reports MICROPHONE_FAILED/awaitingMicPermission,
+                // and the Android runtime dialog is requested so a grant can restart the session.
+                runOnUiThread(() -> {
+                    if (!hasMic()) requestMicPermission();
+                });
+            }
+            return res;
+        }
+
+        @JavascriptInterface
+        public String drainPillJournal() {
+            return ai.evoxa.app.voice.PillConversationJournal.drain(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String toggleFloatingPill(boolean on) {
+            if (on) {
+                try {
+                    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                    if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                        Intent req = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName()));
+                        req.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(req);
+                    }
+                    android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(ALARM_SERVICE);
+                    if (Build.VERSION.SDK_INT >= 31 && am != null && !am.canScheduleExactAlarms()) {
+                        Intent exact = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                Uri.parse("package:" + getPackageName()));
+                        exact.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(exact);
+                    }
+                } catch (Exception ignored) { }
+            }
+            boolean enabled = VoiceFloatingControls.setPermanentEnabled(MainActivity.this, on);
+            emit("floatingPillState", "{\"enabled\":" + enabled + "}");
+            return enabled ? "on" : "off";
+        }
+
+        @JavascriptInterface
+        public boolean floatingPillEnabled() {
+            return VoiceFloatingControls.isPermanentEnabled(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void requestOverlayPermission() {
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void voiceStopSession(String reason) {
+            EvoxaCore.get(MainActivity.this).voiceSession().endSession(reason);
+            try {
+                Intent stopBg = new Intent(MainActivity.this, EvoxaService.class);
+                stopBg.setAction(EvoxaService.ACTION_BG_VOICE_STOP);
+                startService(stopBg);
+            } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void voiceInterrupt(String reason) {
+            EvoxaCore.get(MainActivity.this).voiceSession().requestManualInterrupt(reason);
+        }
+
+        @JavascriptInterface
+        public void voiceSetMuted(boolean muted) {
+            EvoxaCore.get(MainActivity.this).voiceSession().setMuted(muted);
+        }
+
+        @JavascriptInterface
+        public void voiceSendText(String text) {
+            EvoxaVoiceSessionManager vs = EvoxaCore.get(MainActivity.this).voiceSession();
+            if (vs.getActiveSessionId() > 0L && vs.sendTextToLiveIfActive(text)) {
+                emit("voiceTextAccepted", "{\"text\":" + q(text) + "}");
+            }
+        }
+
+        @JavascriptInterface
+        public void voiceLiveToolResult(long sessionId, String callId, String name, String resultJson) {
+            EvoxaCore.get(MainActivity.this).voiceSession()
+                    .deliverLiveToolResult(sessionId, callId, name, resultJson);
+        }
+
+        @JavascriptInterface
+        public void voiceAudioStop() {
+            EvoxaCore.get(MainActivity.this).audio().stopAndCancelAll("js_stop");
         }
 
         @JavascriptInterface
         public void setBusy(boolean on) {
             busy = on;
+            EvoxaCore.get(MainActivity.this).hearing().notifyBusyState(on);
             if (on) startBargeMonitor();
             else if (!speaking) stopBargeMonitor();
             logStt("busy=" + on);
@@ -2082,6 +2962,61 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String appAction(String json) {
             return AppActions.handle(MainActivity.this, json);
+        }
+
+        /**
+         * Native system capabilities (3.3): apps, browser, volume, brightness,
+         * power, files, screenshot and clipboard, dispatched by tool name to
+         * {@code ai.evoxa.app.capabilities.EvoxaCapabilityRouter}. Always
+         * returns a CapabilityResult JSON string; never throws into JS.
+         */
+        @JavascriptInterface
+        public String capability(String tool, String json) {
+            JSONObject args;
+            try {
+                args = new JSONObject(json == null || json.trim().isEmpty() ? "{}" : json);
+            } catch (Exception e) {
+                args = new JSONObject();
+            }
+            return ai.evoxa.app.capabilities.EvoxaCapabilityRouter.handle(
+                    MainActivity.this, tool, args);
+        }
+
+        /** READY / NEEDS_PERMISSION status for every capability. */
+        @JavascriptInterface
+        public String capabilityStatus() {
+            return ai.evoxa.app.capabilities.CapabilityPermissionsChecker.statusJson(MainActivity.this);
+        }
+
+        /** Opens the exact Android Settings screen for a named permission. */
+        @JavascriptInterface
+        public String openCapabilitySettings(String name) {
+            boolean opened = ai.evoxa.app.capabilities.CapabilityPermissionsChecker
+                    .openSettings(MainActivity.this, name);
+            return opened ? "{\"ok\":true}"
+                    : "{\"ok\":false,\"error\":\"could not open settings\"}";
+        }
+
+        /** Runtime request for media/files access used by file search. */
+        @JavascriptInterface
+        public String requestMediaFiles() {
+            final java.util.List<String> wanted = new java.util.ArrayList<>();
+            if (Build.VERSION.SDK_INT >= 33) {
+                wanted.add(Manifest.permission.READ_MEDIA_IMAGES);
+                wanted.add(Manifest.permission.READ_MEDIA_VIDEO);
+                wanted.add(Manifest.permission.READ_MEDIA_AUDIO);
+            } else if (Build.VERSION.SDK_INT >= 23) {
+                wanted.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+            final java.util.List<String> missing = new java.util.ArrayList<>();
+            for (String p : wanted) {
+                if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+            }
+            if (!missing.isEmpty()) {
+                runOnUiThread(() -> requestPermissions(
+                        missing.toArray(new String[0]), REQ_MEDIA_FILES));
+            }
+            return "{\"ok\":true,\"requested\":" + missing.size() + "}";
         }
 
         @JavascriptInterface
@@ -2500,6 +3435,68 @@ public class MainActivity extends Activity {
         public void httpAbort(String id) { MainActivity.this.httpAbort(id); }
 
         @JavascriptInterface
+        public void browserSetViewport(int leftCss, int topCss, int widthCss, int heightCss, boolean visible) {
+            if (browserEngine != null) browserEngine.setViewport(leftCss, topCss, widthCss, heightCss, visible);
+        }
+
+        @JavascriptInterface
+        public void browserCreateTab(String tabId, String initialUrl) {
+            if (browserEngine != null) browserEngine.createOrSelectTab(tabId, initialUrl);
+        }
+
+        @JavascriptInterface
+        public void browserNavigate(String tabId, String url) {
+            if (browserEngine != null) browserEngine.navigate(tabId, url);
+        }
+
+        @JavascriptInterface
+        public void browserCloseTab(String tabId) {
+            if (browserEngine != null) browserEngine.closeTab(tabId);
+        }
+
+        @JavascriptInterface
+        public void browserBack(String tabId) {
+            if (browserEngine != null) browserEngine.goBack(tabId);
+        }
+
+        @JavascriptInterface
+        public void browserForward(String tabId) {
+            if (browserEngine != null) browserEngine.goForward(tabId);
+        }
+
+        @JavascriptInterface
+        public void browserReload(String tabId) {
+            if (browserEngine != null) browserEngine.reload(tabId);
+        }
+
+        @JavascriptInterface
+        public void browserStop(String tabId) {
+            if (browserEngine != null) browserEngine.stop(tabId);
+        }
+
+        @JavascriptInterface
+        public void browserSetDesktop(String tabId, boolean desktop) {
+            if (browserEngine != null) browserEngine.setDesktopMode(tabId, desktop);
+        }
+
+        @JavascriptInterface
+        public void browserClearData() {
+            if (browserEngine != null) browserEngine.clearManualData();
+        }
+
+        @JavascriptInterface
+        public String browserInspect(String reqId, String url, boolean isGoogleSearch, int timeoutMs) {
+            if (browserEngine == null) return "{\"ok\":false,\"error\":\"unavailable\"}";
+            browserEngine.aiInspect(reqId, url, isGoogleSearch, timeoutMs);
+            return "{\"ok\":true}";
+        }
+
+        @JavascriptInterface
+        public void browserAiAbort(String reqId) {
+            if (browserEngine != null) browserEngine.aiAbort(reqId);
+        }
+
+        @JavascriptInterface
         public String info() { return deviceInfoJson(); }
 
         // ------------------------------------------------- on-device brain API
@@ -2513,14 +3510,92 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void llmDownloadModel(String modelId, boolean acceptLicense) {
+            if (modelStore != null && acceptLicense) modelStore.setLicenseAccepted(modelId, true);
+            if (modelDownloader != null) modelDownloader.start(modelId);
+        }
+
+        @JavascriptInterface
+        public void llmPauseModel(String modelId) {
+            if (modelDownloader != null) modelDownloader.pause(modelId);
+        }
+
+        @JavascriptInterface
         public void llmCancel() {
             if (modelDownloader != null) modelDownloader.cancel();
+        }
+
+        @JavascriptInterface
+        public void llmCancelModel(String modelId, boolean deletePart) {
+            if (modelDownloader != null) modelDownloader.cancel(modelId, deletePart);
+            emit("model", modelStatusJson());
         }
 
         @JavascriptInterface
         public void llmDelete() {
             if (modelDownloader != null) modelDownloader.cancel();
             if (modelStore != null) modelStore.clear();
+            emit("model", modelStatusJson());
+        }
+
+        @JavascriptInterface
+        public void llmDeleteModel(String modelId) {
+            if (modelDownloader != null && modelDownloader.isRunning() && modelId.equals(modelDownloader.getActiveDownloadId())) {
+                modelDownloader.cancel(modelId, true);
+            }
+            if (llm instanceof LlamaCppEngine && modelId.equals(((LlamaCppEngine) llm).getLoadedModelId())) {
+                ((LlamaCppEngine) llm).unload();
+                llmLoaded = false;
+            }
+            if (modelStore != null) modelStore.clearModel(modelId);
+            emit("model", modelStatusJson());
+        }
+
+        @JavascriptInterface
+        public void llmSelectModel(String modelId) {
+            if (modelStore != null) modelStore.setActiveModelId(modelId);
+            emit("model", modelStatusJson());
+        }
+
+        @JavascriptInterface
+        public void llmLoadModel(String modelId) {
+            if (modelStore != null && modelId != null && !modelId.isEmpty()) modelStore.setActiveModelId(modelId);
+            llmWork.submit(() -> {
+                try {
+                    if (llm instanceof LlamaCppEngine) {
+                        String id = (modelId != null && !modelId.isEmpty()) ? modelId : modelStore.getActiveModelId();
+                        ((LlamaCppEngine) llm).loadModel(id, modelStore.getPreferredContext(), modelStore.getPreferredThreads());
+                    } else if (llm != null) {
+                        llm.load();
+                    }
+                    llmLoaded = true;
+                    emit("model", modelStatusJson());
+                } catch (Exception e) {
+                    try {
+                        JSONObject o = new JSONObject(modelStatusJson());
+                        JSONObject err = new JSONObject();
+                        err.put("modelId", modelId != null ? modelId : "");
+                        err.put("code", "load");
+                        err.put("message", String.valueOf(e.getMessage()));
+                        o.put("error", err);
+                        emit("model", o.toString());
+                    } catch (Exception ignored) { }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void llmUnloadModel() {
+            if (llm instanceof LlamaCppEngine) {
+                ((LlamaCppEngine) llm).unload();
+                llmLoaded = false;
+            }
+            emit("model", modelStatusJson());
+        }
+
+        @JavascriptInterface
+        public void llmSetPerf(int contextLen, int threads) {
+            if (modelStore != null) modelStore.setPerfConfig(contextLen, threads);
             emit("model", modelStatusJson());
         }
 
@@ -2532,7 +3607,7 @@ public class MainActivity extends Activity {
             try {
                 JSONObject o = new JSONObject(json == null ? "{}" : json);
                 prompt = o.optString("prompt", "");
-                maxTokens = Math.max(1, Math.min(1024, o.optInt("maxTokens", 256)));
+                maxTokens = Math.max(1, Math.min(2048, o.optInt("maxTokens", 256)));
                 id = o.optString("id", id);
             } catch (Exception e) {
                 return "{\"ok\":false,\"error\":\"bad-request\"}";
@@ -2548,8 +3623,106 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String llmGenerateChat(String json) {
+            String modelId = "";
+            String system = "";
+            String messagesJson = "[]";
+            String prompt = "";
+            int maxTokens = 512;
+            float temp = 0.7f;
+            String id = "r" + llmSeq.incrementAndGet();
+            try {
+                JSONObject o = new JSONObject(json == null ? "{}" : json);
+                modelId = o.optString("modelId", "");
+                system = o.optString("system", "");
+                messagesJson = o.optString("messages", "[]");
+                prompt = o.optString("prompt", "");
+                maxTokens = Math.max(16, Math.min(2048, o.optInt("maxTokens", 512)));
+                temp = (float) o.optDouble("temperature", 0.7);
+                id = o.optString("id", id);
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"bad-request\"}";
+            }
+            if (llm == null) return "{\"ok\":false,\"error\":\"no-engine\"}";
+            llmStartChat(modelId, system, messagesJson, prompt, maxTokens, temp, id);
+            return "{\"ok\":true,\"id\":" + q(id) + ",\"engine\":" + q(llm.id()) + "}";
+        }
+
+        @JavascriptInterface
         public void llmStop() {
             if (llm != null) llm.cancel();
+        }
+
+        @JavascriptInterface
+        public String assistantStatus() {
+            return EvoxaCore.get(MainActivity.this).assistantStatusJson().toString();
+        }
+
+        @JavascriptInterface
+        public String assistantConfigure(String json) {
+            EvoxaCore core = EvoxaCore.get(MainActivity.this);
+            try {
+                JSONObject o = new JSONObject(json == null ? "{}" : json);
+                core.updatePrefs(o);
+                if (o.has("wakeEnabled")) {
+                    boolean en = o.optBoolean("wakeEnabled", false);
+                    wakeWant = en;
+                    if (en) {
+                        if (hasMic()) {
+                            if (resumed) startWake();
+                            else {
+                                Intent bg = new Intent(MainActivity.this, EvoxaService.class);
+                                bg.setAction(EvoxaService.ACTION_BG_WAKE_START);
+                                if (Build.VERSION.SDK_INT >= 26) startForegroundService(bg);
+                                else startService(bg);
+                            }
+                        } else {
+                            pendingWakeStart = true;
+                            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                        }
+                    } else {
+                        wakeWant = false;
+                        stopSpeechRecognition();
+                        stopWakeService();
+                    }
+                }
+            } catch (Exception ignored) { }
+            String status = core.assistantStatusJson().toString();
+            emit("assistantStatus", status);
+            return status;
+        }
+
+        @JavascriptInterface
+        public boolean assistantRequestRole() {
+            runMain(() -> EvoxaCore.get(MainActivity.this).launchAssistantRolePicker(MainActivity.this, REQ_ROLE_ASSISTANT));
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean assistantOpenSettings() {
+            runMain(() -> EvoxaCore.get(MainActivity.this).openSystemAssistantSettings(MainActivity.this));
+            return true;
+        }
+
+        @JavascriptInterface
+        public void assistantInvokeOverlay(String source, String prompt, boolean autoListen) {
+            runMain(() -> EvoxaCore.get(MainActivity.this).invokeAssistantOverlay(source, prompt, autoListen));
+        }
+
+        @JavascriptInterface
+        public boolean assistantBatterySettings() {
+            runMain(() -> {
+                try {
+                    Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                } catch (Throwable t) {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                    } catch (Throwable ignored) { }
+                }
+            });
+            return true;
         }
 
         @JavascriptInterface

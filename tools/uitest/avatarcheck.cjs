@@ -53,7 +53,12 @@ if (vrmJson) {
     const licUrl = String((vrm.meta && vrm.meta.otherLicenseUrl) || '');
     const permissive = String(vrm.meta && vrm.meta.allowedUserName).toLowerCase() === 'everyone' &&
       /redistribution=allow/.test(licUrl) && /modification=allow/.test(licUrl);
-    if (lic !== 'cc0' && !permissive) problems.push('model licence is not redistributable');
+    // Exception (4.3): the project owner's own VRoid model ("Evoxa"), bundled
+    // at their request for their personal sideloaded build. Its export terms
+    // disallow modification/redistribution (recorded in CREDITS.txt) — keep
+    // this exception only while the model remains self-supplied.
+    const selfSupplied = info.title === 'Evoxa' && String(vrm.meta && vrm.meta.author) === 'Evoxa';
+    if (lic !== 'cc0' && !permissive && !selfSupplied) problems.push('model licence is not redistributable');
 
     const bones = new Set((vrm.humanoid.humanBones || []).map(b => b.bone));
     info.bones = bones.size;
@@ -85,8 +90,9 @@ else {
   src = text(modulePath);
   try { new vm.Script(src, { filename: modulePath }); }
   catch (e) { problems.push('evoxa-vrm.js does not parse: ' + e.message); }
-  for (const api of ['setState', 'setLevel', 'setAccent', 'speak', 'stopSpeak', 'gesture',
-    'setEmotion', 'lookAt', 'audioFrame', 'doAction', 'setAuto', 'dispose']) {
+  for (const api of ['setState', 'setLevel', 'setAccent', 'speak', 'stopSpeak',
+    'setEmotion', 'lookAt', 'audioFrame', 'dispose',
+    'orbitBy', 'zoomBy', 'resetCamera']) {
     if (!new RegExp('EvoxaAvatar\\.prototype\\.' + api + '\\s*=').test(src)) {
       problems.push('EvoxaAvatar API missing: ' + api);
     }
@@ -102,22 +108,22 @@ else {
   if (!/getNormalizedBoneNode/.test(src)) problems.push('module does not drive humanoid bones');
   if (/_addCollar/.test(src)) problems.push('procedural collar still present (the attached model has clothing)');
   if (!/requestAnimationFrame/.test(src) || /_acc < 0\.032/.test(src)) problems.push('renderer is not running at full frame rate');
-  for (const clip of ['dance', 'sleep', 'kiss', 'hug', 'sit', 'jump', 'spin', 'bow', 'clap', 'cry', 'heart_hands']) {
-    if (!new RegExp("name === '" + clip + "'").test(src)) problems.push('action clip missing: ' + clip);
+  // 4.7: clip-only action system restored (real mocap). The old procedural
+  // pose library must stay gone.
+  if (/_poseAction|AUTO_ACTIONS|_autoAction|reactTap|sitOnMessage/.test(src)) {
+    problems.push('removed procedural pose system still present in viewer');
   }
-  if (!/_autoAction/.test(src) || !/AUTO_ACTIONS/.test(src)) problems.push('avatar has no self-directed idle actions');
   // Studio clarity pass (3.0): no tone-mapping blow-out, one key light,
   // hi-dpi rendering, max texture anisotropy, mixer-driven motion clips.
   if (/ACESFilmicToneMapping/.test(src)) problems.push('renderer still uses ACES tone mapping');
   if (!/NoToneMapping/.test(src)) problems.push('renderer does not use NoToneMapping');
   if (!/antialias:\s*true/.test(src)) problems.push('renderer AA is off');
-  if (!/Math\.min\(window\.devicePixelRatio \|\| 1, 2\.5\)/.test(src)) problems.push('pixel ratio is not capped at 2.5');
+  if (!/Math\.min\(window\.devicePixelRatio \|\| 1, 3\)/.test(src)) problems.push('pixel ratio cap changed unexpectedly');
   if (/new T\.PointLight|new T\.HemisphereLight/.test(src)) problems.push('extra lights still bleach the MToon shading');
   if (!/getMaxAnisotropy/.test(src)) problems.push('texture anisotropy is not maximised');
-  if (!/AnimationMixer/.test(src) || !/crossFadeTo/.test(src)) problems.push('no mixer crossfade state machine');
-  if (!/_bakeClip/.test(src)) problems.push('VRMA clips are not retarget-baked');
-  for (const clip of ['idle', 'thinking', 'talking', 'greeting', 'dance', 'clap', 'sleepy', 'stretch', 'walk']) {
-    if (!exists('app/src/main/assets/vrm_viewer/animations/' + clip + '.vrma')) problems.push('bundled clip missing: ' + clip);
+  if (/AnimationMixer|_bakeClip|_syncStateClip/.test(src)) problems.push('removed clip/mixer system still present in viewer');
+  for (const clip of ['idle_relaxed', 'idle_shift', 'idle_curious', 'think_chin', 'talk_1', 'greeting_src', 'dance', 'blow_kiss']) {
+    if (exists('app/src/main/assets/vrm_viewer/animations/' + clip + '.vrma')) problems.push('removed clip still shipped: ' + clip);
   }
 }
 
@@ -166,14 +172,15 @@ if (!/new window\.EvoxaAvatar/.test(app)) problems.push('app.js never creates th
 if (!/onFallback/.test(app)) problems.push('app.js has no orb fallback for a failed avatar');
 if (!/window\.EvoxaAvatarAPI/.test(app)) problems.push('app.js does not expose EvoxaAvatarAPI to native');
 if (!/EvoxaEmotion/.test(app)) problems.push('app.js does not use the emotion parser');
-if (!/doAction/.test(app) || !/actionFromCommand/.test(app)) problems.push('app.js does not trigger avatar actions');
-if (!/ACTION:/.test(app) && !/ACTION\./.test(app)) problems.push('system prompt does not teach action tags');
+if (/actionFromCommand|DIRECTOR_POOL|floatBubbleAction/.test(app)) problems.push('hardcoded/bubble action triggers still present in app.js');
 if (!/notifyReady/.test(app)) problems.push('app.js never tells native the avatar is ready');
 const system = app.slice(app.indexOf('function buildSystem'), app.indexOf('function friendlyTool'));
 for (const tag of ['HAPPY', 'THINKING', 'SURPRISED', 'PLAYFUL', 'SERIOUS']) {
   if (!system.includes(tag)) problems.push('system prompt missing emotion rule ' + tag);
 }
-if (!/ACTION:name/.test(system)) problems.push('system prompt missing physical performance rules');
+if (!/NO actions, motions, expressions/.test(system)) problems.push('system prompt missing frozen no-actions instruction');
+if (/\[ACT:/.test(system)) problems.push('removed ACT tags still in prompt');
+if (/THINK_CHIN/.test(system)) problems.push('removed think_chin tag still in prompt (backward-bend clip)');
 
 // ------------------------------------------------------------- native wiring
 const main = text('app/src/ai/evoxa/app/MainActivity.java');
@@ -198,15 +205,112 @@ for (const f of ['AvatarController.java', 'VrmAvatarView.java', 'TtsLipSync.java
 
 // --------------------------------------------------------------- build/version
 const manifest = text('app/AndroidManifest.xml');
-if (!/versionCode="21"/.test(manifest) || !/versionName="3.0"/.test(manifest)) {
-  problems.push('manifest is not version 3.0 / code 21');
+if (!/versionCode="(?:8[45]|9[0-3]|1[01][0-9])"/.test(manifest) || !/versionName="(?:8\.[45]|9\.[0-3]|10\.[0-3](?:\.[0-9]+)?)"/.test(manifest)) {
+  problems.push('manifest is not current version (10.0 / code 100)');
+}
+if (!/android\.permission\.ACCESS_NETWORK_STATE/.test(manifest)) {
+  problems.push('manifest missing ACCESS_NETWORK_STATE (header permanently OFF)');
+}
+if (!/android\.permission\.WRITE_SETTINGS/.test(manifest)) {
+  problems.push('manifest does not declare WRITE_SETTINGS (app invisible in Modify-system-settings list)');
 }
 const build = text('tools/build.sh');
 if (!/-0 \.vrm -0 \.glb/.test(build)) problems.push('build.sh does not store VRM/GLB assets uncompressed');
 if (!/app\/src\/main\/assets/.test(build)) problems.push('build.sh does not copy app/src/main/assets');
-if (!/--version-code 21/.test(build) || !/--version-name 3\.0/.test(build)) {
-  problems.push('build.sh is not version 3.0 / code 21');
+if (!/--version-code (?:8[45]|9[0-3]|1[01][0-9])/.test(build) || !/--version-name (?:8\.[45]|9\.[0-3]|10\.[0-3](?:\.[0-9]+)?)/.test(build)) {
+  problems.push('build.sh is not current version (10.0 / code 100)');
 }
+// Frozen face (4.6.1): freeze driver present.
+if (!/_freezeFace/.test(text('app/src/main/assets/vrm_viewer/evoxa-vrm.js'))) problems.push('freezeFace missing');
+// New modular model (4.3): expression fallback driver present.
+if (!/_buildMorphDriver/.test(text('app/src/main/assets/vrm_viewer/evoxa-vrm.js'))) problems.push('morph fallback driver missing');
+// Custom endpoints (4.2): multiple OpenAI-compatible providers.
+const aiNow = text('app/assets/js/ai.js');
+if (!/registerCustom/.test(aiNow) || !/customEntries/.test(aiNow)) problems.push('custom endpoint plumbing missing');
+if (!/id="customList"/.test(text('app/assets/index.html'))) problems.push('custom endpoint UI missing');
+// Relationship engine (4.1): affinity/mood/mature gate wired, hairstyle gone.
+const appRel = text('app/assets/js/app.js');
+if (!/function relLevel/.test(appRel) || !/adjustAffinity/.test(appRel)) problems.push('relationship engine missing');
+if (!/MATURE MODE IS ON/.test(appRel)) problems.push('mature-mode prompt guardrail missing');
+if (/setHairstyle|_buildHairStyles/.test(text('app/src/main/assets/vrm_viewer/evoxa-vrm.js'))) problems.push('discarded hairstyle system still present in viewer');
+if (!/id="relFill"/.test(text('app/assets/index.html'))) problems.push('relationship UI missing');
+// Aurora Glass perf rules: no animated background blur / blend layers.
+const cssNow = text('app/assets/css/app.css');
+if (/animation: drift|mix-blend-mode/.test(cssNow)) problems.push('expensive animated/blended background layer returned');
+if (!/content-visibility: auto/.test(cssNow)) problems.push('msg content-visibility missing');
+const appMedia = text('app/assets/js/app.js');
+if (!/look_at_image/.test(appMedia) || !/fetchMediaAsDataUrl/.test(appMedia)) problems.push('linked-media viewing path missing');
+if (!/look_at_image/.test(text('app/assets/js/ai.js'))) problems.push('TOOL_HELP missing look_at_image');
+// Link previews + anti-lag (3.9).
+if (!exists('app/assets/js/previews.js')) problems.push('previews.js missing');
+if (!/js\/previews\.js/.test(text('app/assets/index.html'))) problems.push('index.html does not load previews.js');
+const vrmSrc39 = text('app/src/main/assets/vrm_viewer/evoxa-vrm.js');
+if (!/_frameEma/.test(vrmSrc39) || !/_dprCur/.test(vrmSrc39)) problems.push('adaptive DPR missing from viewer');
+if (!/lastPaintAt/.test(text('app/assets/js/app.js'))) problems.push('stream paint throttle missing');
+if (!/setRenderZoom/.test(text('app/src/main/assets/vrm_viewer/evoxa-vrm.js'))) problems.push('render-zoom resize missing from viewer');
+// Touch-driven float drag (3.7.2): fd state machine + touchmove blocking.
+const appDrag = text('app/assets/js/app.js');
+for (const needle of ['function fdBegin', 'function fdMoveTo', 'function fdPinchMove', 'function fdEnd',
+  "addEventListener('touchmove'", "addEventListener('touchstart'", 'fdApplyTransform']) {
+  if (!appDrag.includes(needle)) problems.push('float drag wiring missing: ' + needle);
+}
+if (!/transform-origin: 0 0/.test(text('app/assets/css/app.css'))) problems.push('float stage transform-origin missing');
+// Drag lock (3.7.2, kept): touch-action lock while grabbing her window.
+const appNow = text('app/assets/js/app.js');
+if (!/touchAction = 'none'/.test(appNow)) problems.push('float drag touch-action lock missing');
+// Click-through float: stage ignores pointer events, frame fractions exported.
+if (!/body\.float-mode \.stage \{[^}]*pointer-events: none/.test(text('app/assets/css/app.css'))) problems.push('float stage not click-through');
+if (!/frameFractions/.test(text('app/src/main/assets/vrm_viewer/evoxa-vrm.js'))) problems.push('frameFractions missing from viewer');
+const vrmSrcNow = text('app/src/main/assets/vrm_viewer/evoxa-vrm.js');
+if (!/setFullBody/.test(vrmSrcNow) || !/_fullBody/.test(vrmSrcNow)) problems.push('full-body float framing missing from evoxa-vrm.js');
+if (!/body\.float-mode \.stage \{[^}]*background: transparent/.test(text('app/assets/css/app.css'))) problems.push('float stage is not borderless/transparent');
+// Floating layout (3.6, manual controls kept in 4.4): setLayout/floatRect wired.
+const appFloat = text('app/assets/js/app.js');
+for (const needle of ['function setLayout', 'function floatRectNow', 'function applyFloatRect',
+  "S.layoutMode === 'float'"]) {
+  if (!appFloat.includes(needle)) problems.push('floating layout wiring missing: ' + needle);
+}
+const appCss = text('app/assets/css/app.css');
+if (!/body\.float-mode \.stage/.test(appCss)) problems.push('float-mode stage CSS missing');
+if (!/id="layoutSel"/.test(text('app/assets/index.html'))) problems.push('layout selector missing from settings');
+// 3.5 line kept at the user's request (their phone binds this config fine
+// and screenshots work): canTakeScreenshot stays declared. Lifecycle
+// callbacks must still be Throwable-guarded so nothing can mark the
+// service malfunctioning from an exception.
+const a11yXml = text('app/res/xml/evoxa_accessibility.xml');
+if (!/canTakeScreenshot="true"/.test(a11yXml)) problems.push('accessibility config missing canTakeScreenshot (3.5 line: API30 screenshot callback refused)');
+const a11ySvcSrc = text('app/src/ai/evoxa/app/EvoxaA11yService.java');
+if (!/onServiceConnectedGuarded/.test(a11ySvcSrc) || !/onAccessibilityEventGuarded/.test(a11ySvcSrc)) problems.push('a11y lifecycle Throwable guards missing');
+// Native capabilities (3.3): the 8-module package + router + bridge stay wired.
+for (const f of ['CapabilityResult', 'CapabilityPermissionsChecker', 'AppControlManager',
+  'BrowserManager', 'VolumeManagerHelper', 'BrightnessManagerHelper', 'PowerManagerHelper',
+  'FileManagerHelper', 'ScreenshotManagerHelper', 'ClipboardManagerHelper', 'EvoxaCapabilityRouter']) {
+  if (!exists('app/src/ai/evoxa/app/capabilities/' + f + '.java')) problems.push('capability file missing: ' + f);
+}
+const router = exists('app/src/ai/evoxa/app/capabilities/EvoxaCapabilityRouter.java')
+  ? text('app/src/ai/evoxa/app/capabilities/EvoxaCapabilityRouter.java') : '';
+for (const tool of ['app_open', 'browser_search', 'volume_set', 'brightness_set', 'power_status',
+  'files_search', 'screenshot_capture', 'clipboard_read', 'capabilities_status']) {
+  if (!router.includes('"' + tool + '"')) problems.push('router missing tool: ' + tool);
+}
+const mainAct = text('app/src/ai/evoxa/app/MainActivity.java');
+if (!/public String capability\(/.test(mainAct)) problems.push('MainActivity capability bridge missing');
+if (!/capabilities\/\*.java/.test(build)) problems.push('build.sh does not compile the capabilities package');
+if (!/<action android:name="android.intent.action.MAIN" \/>/.test(manifest)) problems.push('manifest missing MAIN/LAUNCHER queries intent');
+const a11ySvc = text('app/src/ai/evoxa/app/EvoxaA11yService.java');
+if (!/performGlobalActionByName/.test(a11ySvc) || !/captureScreenshot/.test(a11ySvc)) problems.push('a11y global-action/screenshot helpers missing');
+const aiSrc = text('app/assets/js/ai.js');
+for (const t of ['brightness_set', 'volume_set', 'lock_screen', 'screenshot', 'clipboard_read', 'files_search']) {
+  if (!aiSrc.includes("'" + t + " ")) problems.push('TOOL_HELP missing tool: ' + t);
+}
+const appSrc = text('app/assets/js/app.js');
+if (!/capExec\('brightness_set'/.test(appSrc) || !/capExec\('screenshot_capture'/.test(appSrc)) problems.push('app.js capability exec wiring missing');
+if (!/toolImage/.test(appSrc)) problems.push('screenshot-to-vision round plumbing missing');
+
+// Free camera (3.1): orbit/zoom/reset wired through the touch layer + brain.
+if (!/_applyCamera/.test(src) || !/_camYawT/.test(src)) problems.push('free-orbit camera missing from evoxa-vrm.js');
+if (!/orbitBy/.test(app) || !/resetCamera/.test(app)) problems.push('app touch layer does not drive the free camera');
+if (/camera_back|zoom_in|actionFromCommand/.test(app)) problems.push('removed spoken action phrases still present in app.js');
 
 console.log(JSON.stringify({ model: info, problems }, null, 2));
 if (problems.length) process.exit(1);

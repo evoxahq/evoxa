@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="ai.evoxa.app.EvoxaVoiceInteractionSessionService"
+    android:recognitionService="ai.evoxa.app.EvoxaRecognitionService"
+    android:settingsActivity="ai.evoxa.app.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true"
+    android:supportsLocalInteraction="true" />

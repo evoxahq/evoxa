@@ -5,8 +5,8 @@
 Evoxa is a native Android app with a custom HUD-style interface. A real 3D anime companion — a rigged VRM rendered on-device with three.js — hosts the screen. She breathes, blinks, holds your gaze, leans in to listen, thinks, lip-syncs every spoken answer from the actual TTS waveform, and changes expression and body language with the emotion of each reply. Evoxa listens for a wake word, controls your phone through real Android intents, sees through your camera, remembers you, and routes every request through free-tier AI providers with an offline brain as the safety net.
 
 - **No subscription. No account. No tracking.**
-- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (28.5 MB, signed, Android 8.0+, version 3.0 / code 21)
-- **Release copy:** [`build/Evoxa-3.0.apk`](build/Evoxa-2.9.apk)
+- **APK:** [`build/Evoxa.apk`](build/Evoxa.apk) (11.8 MB, signed, Android 8.0+, version 7.0 / code 56)
+- **Release copy:** [`build/Evoxa-7.0.apk`](build/Evoxa-7.0.apk)
 
 ---
 
@@ -32,7 +32,7 @@ Source is mirrored to GitHub at [`evoxahq/evoxa`](https://github.com/evoxahq/evo
 ### Verify the download
 
 ```
-sha256  a3912d7a0cb3157257fc452029de1eb7ed7a6a5609d293f5ce029882d7000a64
+sha256  f9b7f308bb8a1c9d65ecaab5b39ff65d58151fb611b25a80a7ee228f9f0ca1d3
 ```
 
 APK signing certificate SHA-256:
@@ -58,6 +58,31 @@ Keys are stored only in the app's local WebView storage on your phone and sent d
 **Recommended setup:** start with the built-in brain, then add **Gemini** and **Groq** when you want speed and vision. Evoxa auto-falls back across providers when one is rate-limited or down. The built-in brain sends prompts to Pollinations; keys and prompts are never sent through an Evoxa server.
 
 ---
+
+## Release highlights (3.3)
+
+- **Eight native system capabilities**, additive in
+  `ai.evoxa.app.capabilities` (Java — this build has no Kotlin/Gradle
+  toolchain) behind one router, `EvoxaCapabilityRouter`, reached from the
+  existing tool protocol via `Bridge.capability(tool, json)`:
+  app control (fuzzy/alias launch, list, app-info, home/back/recents),
+  browser (URL, search engines, Custom-Tab-capable tabs), volume
+  (media/ring/alarm/notification/call, set/adjust/mute with memory),
+  brightness (get/set 0–100%, auto toggle — `WRITE_SETTINGS` reported as
+  permission guidance, never a crash), power (battery/charging/health/
+  temperature/saver, lock screen + power dialog via Accessibility, saver
+  settings), files (MediaStore search by name/category, recent files,
+  storage summary, open by content URI), screenshot (Accessibility
+  `takeScreenshot` on API 30+, global-action fallback on API 28–29, saved
+  to Pictures/Evoxa; `analyze:true` attaches a downscaled preview to the
+  next brain round as a real vision image), clipboard (copy/read/clear
+  with the Android 10+ foreground-read caveat spoken honestly).
+  `capabilities_status` reports READY vs NEEDS_PERMISSION per capability.
+  Deterministic offline phrases cover brightness, lock, screenshot,
+  volume, clipboard and battery+storage; everything else goes through the
+  brain/tools, so nothing existing changed behaviour.
+- **Requested actions actually play (3.2 fix, kept).** State changes no
+  longer cancel a running dance/performance clip — see HANDOFF.md.
 
 ## Release highlights (3.0)
 

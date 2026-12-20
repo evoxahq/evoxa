@@ -94,7 +94,15 @@ public final class AvatarController {
      * Called from the Visualizer thread; {@link WebView#post} moves the JS
      * call to the UI thread.
      */
+    private volatile long lastAudioSentAt = 0L;
+
     public void audioFrame(float rms, float low, float mid, float high) {
+        // TTS analysis runs at 50 fps; forwarding every frame queues hundreds
+        // of evaluateJavascript calls on the WebView thread. 30 fps lip-sync
+        // is visually identical (viseme attack is ~55ms) at half the cost.
+        long now = System.currentTimeMillis();
+        if (now - lastAudioSentAt < 33L) return;
+        lastAudioSentAt = now;
         call("audioFrame", Float.toString(clamp(rms)), Float.toString(clamp(low)),
                 Float.toString(clamp(mid)), Float.toString(clamp(high)));
     }

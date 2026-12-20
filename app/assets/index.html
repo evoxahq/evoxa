@@ -3,343 +3,1464 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
-  <meta name="theme-color" content="#04060c">
+  <meta name="theme-color" content="#060711">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Evoxa — a free, JARVIS-class personal intelligence for Android.">
+  <meta name="description" content="Evoxa — Your Personal AI Assistant.">
   <title>Evoxa</title>
   <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body data-dest="chat">
 
 <div class="fx-layer" aria-hidden="true">
-  <div class="fx-grid"></div>
   <div class="fx-aurora"></div>
+  <div class="fx-waves"></div>
   <div class="fx-vignette"></div>
-  <div class="fx-scan"></div>
 </div>
 
+<!-- Boot / Splash Screen (6-Stage Cinematic Reveal — plays once on startup) -->
 <div id="boot" class="boot">
+  <div class="boot-ambient" aria-hidden="true"></div>
   <div class="boot-core">
-    <div class="boot-mark"><span></span><i></i></div>
+    <div class="boot-stage" aria-hidden="true">
+      <canvas class="boot-particles" id="bootCanvas" width="220" height="220"></canvas>
+      <svg class="boot-logo-svg" id="bootLogoSvg" viewBox="0 0 100 100" fill="none">
+        <defs>
+          <linearGradient id="bootGradTop" x1="20" y1="16" x2="74" y2="40" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#38BDF8"/>
+            <stop offset="100%" stop-color="#6366F1"/>
+          </linearGradient>
+          <linearGradient id="bootGradBot" x1="20" y1="84" x2="74" y2="60" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#7C3AED"/>
+            <stop offset="100%" stop-color="#A855F7"/>
+          </linearGradient>
+          <linearGradient id="bootGradMid" x1="16" y1="50" x2="84" y2="50" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#C4B5FD"/>
+            <stop offset="48%" stop-color="#8B5CF6"/>
+            <stop offset="100%" stop-color="#38BDF8"/>
+          </linearGradient>
+          <linearGradient id="bootShimmerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="rgba(255,255,255,0)"/>
+            <stop offset="45%" stop-color="rgba(255,255,255,0)"/>
+            <stop offset="50%" stop-color="rgba(255,255,255,0.75)"/>
+            <stop offset="55%" stop-color="rgba(255,255,255,0)"/>
+            <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
+          </linearGradient>
+          <clipPath id="bootMarkClip">
+            <path d="M20 40 C24 20 44 12 74 18 L65 30 C46 27 35 33 32 40 Z"/>
+            <path d="M20 60 C24 80 44 88 74 82 L65 70 C46 73 35 67 32 60 Z"/>
+            <path d="M16 50 L44 41 L84 50 L44 59 Z"/>
+          </clipPath>
+        </defs>
+        <!-- Construction stroke paths (Stage 3) -->
+        <path class="bl-stroke bl-s1" d="M20 40 C24 20 44 12 74 18 L65 30 C46 27 35 33 32 40 Z" stroke="#38BDF8" stroke-width="1.8" stroke-linejoin="round" pathLength="100"/>
+        <path class="bl-stroke bl-s2" d="M20 60 C24 80 44 88 74 82 L65 70 C46 73 35 67 32 60 Z" stroke="#A855F7" stroke-width="1.8" stroke-linejoin="round" pathLength="100"/>
+        <path class="bl-stroke bl-s3" d="M16 50 L44 41 L84 50 L44 59 Z" stroke="#C4B5FD" stroke-width="1.8" stroke-linejoin="round" pathLength="100"/>
+        <!-- Filled gradient paths -->
+        <path class="bl-fill" d="M20 40 C24 20 44 12 74 18 L65 30 C46 27 35 33 32 40 Z" fill="url(#bootGradTop)"/>
+        <path class="bl-fill" d="M20 60 C24 80 44 88 74 82 L65 70 C46 73 35 67 32 60 Z" fill="url(#bootGradBot)"/>
+        <path class="bl-fill" d="M16 50 L44 41 L84 50 L44 59 Z" fill="url(#bootGradMid)"/>
+        <!-- Signature diagonal shimmer (Stage 4) -->
+        <g clip-path="url(#bootMarkClip)">
+          <rect class="bl-shimmer" x="-100" y="-20" width="90" height="140" fill="url(#bootShimmerGrad)"/>
+        </g>
+      </svg>
+    </div>
     <div class="boot-name">EVOXA</div>
-    <div class="boot-tag">ADAPTIVE PERSONAL INTELLIGENCE</div>
+    <div class="boot-tag">Your Personal AI Assistant</div>
+    <div class="boot-sub">Smarter. Closer. Always with you.</div>
     <div class="boot-log" id="bootLog"></div>
+    <div class="boot-foot">v10.3.25</div>
     <div class="boot-track"><i id="bootBar"></i></div>
-    <div class="boot-foot">FREE STACK · ON-DEVICE CORE · v3.0</div>
   </div>
 </div>
 
-<div class="shell" id="shell">
-
-  <header class="top">
-    <div class="brand">
-      <span class="brand-mark"><i></i></span>
-      <span class="brand-name">EVOXA</span>
-      <span class="brand-ver">3.0</span>
-    </div>
-    <div class="top-right">
-      <span class="stat" id="netStat"><i></i><b id="netText">LINK</b></span>
-      <span class="clock" id="clock">--:--</span>
-      <button class="icon-btn" id="btnSettings" aria-label="Open settings">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-          <circle cx="12" cy="12" r="3.2"/>
-          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.64a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9c.14.37.4.69.74.91.3.2.66.31 1.02.31H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.78z"/>
-        </svg>
+<!-- Hamburger Conversation Sidebar (Exclusive to conversation history & management) -->
+<div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+<aside class="chat-sidebar" id="chatSidebar" hidden aria-label="Conversations">
+  <div class="sb-top-zone">
+    <div class="sb-head">
+      <div class="sb-brand">
+        <span class="sb-logo" id="sbBrandLogo" aria-hidden="true"></span>
+        <span class="ev-wordmark">EVOXA</span>
+      </div>
+      <button class="icon-btn sb-close-btn" id="btnSidebarClose" type="button" aria-label="Close sidebar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
       </button>
     </div>
+
+    <div class="sb-actions">
+      <button class="btn solid wide sb-new-btn" id="btnNewThread" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span>New Chat</span>
+      </button>
+      <label class="sb-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.2"/><path d="M19.8 19.8l-4.2-4.2"/></svg>
+        <input id="sidebarSearch" type="search" placeholder="Search conversations..." autocomplete="off">
+      </label>
+    </div>
+  </div>
+
+  <div class="sb-body" id="sbBody">
+    <div class="thread-list" id="threadList"></div>
+  </div>
+
+  <div class="sb-foot">
+    <button class="sb-archive-toggle" id="btnArchivedToggle" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
+      <span id="archivedToggleLabel">Archived conversations</span>
+      <b id="archivedCount">0</b>
+    </button>
+  </div>
+</aside>
+
+<!-- App Shell: Top Header -> Main Viewport (5 Destinations) -> Chat Composer -> Bottom Nav -->
+<div class="shell" id="shell">
+
+  <!-- 1. TOP HEADER: Exclusively Hamburger + EVOXA Identity -->
+  <header class="top">
+    <button class="icon-btn menu-btn" id="btnMenu" type="button" aria-label="Open conversations">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4.5 7.5h15M4.5 12h10.5M4.5 16.5h15"/></svg>
+    </button>
+    <button class="brand" id="brandHome" type="button" aria-label="Evoxa Home">
+      <span class="brand-mark" id="topBrandLogo" aria-hidden="true"></span>
+      <span class="brand-name ev-wordmark">EVOXA</span>
+    </button>
+    <span class="top-spacer" aria-hidden="true"></span>
+    <button class="icon-btn float-toggle" id="btnFloating" type="button" aria-label="Floating controls" aria-pressed="false" title="Always-on-top floating voice controls">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M14 12.5h4.5v4H14z" fill="currentColor" stroke="none"/></svg>
+    </button>
+
+    <!-- Hidden state hooks kept for telemetry/test compatibility -->
+    <span class="stat" id="netStat" hidden><i></i><b id="netText">LIVE</b></span>
+    <span class="clock" id="clock" hidden>--:--</span>
   </header>
 
-  <main class="layout" id="layout">
+  <!-- 3. MAIN CONTENT: 5 Destinations -->
+  <main class="viewport" id="viewport">
 
-    <section class="stage" id="stage" aria-label="Evoxa core">
-      <div class="avatar-haze" aria-hidden="true"></div>
-      <canvas id="orb"></canvas>
-      <canvas id="avatar3d" aria-hidden="true"></canvas>
-      <div class="avatar-loader" id="avatarLoader" aria-hidden="true"><i></i><span>Summoning companion</span></div>
-      <div class="stage-telemetry">
-        <div class="tel-col">
-          <div class="tel-row"><span>CORE</span><b id="telCore">STANDBY</b></div>
-          <div class="tel-row"><span>BRAIN</span><b id="telModel">LOCAL</b></div>
-        </div>
-        <div class="tel-col right">
-          <div class="tel-row"><span>BATT</span><b id="telBatt">--</b></div>
-          <div class="tel-row"><span>RAM</span><b id="telMem">--</b></div>
-        </div>
+    <!-- DESTINATION 1: CHAT -->
+    <section class="dest-view active" id="viewChat" data-dest-view="chat">
+      <div class="layout" id="layout">
+        <section class="stage" id="stage" aria-label="Evoxa core">
+          <div class="avatar-haze" aria-hidden="true"></div>
+          <canvas id="orb"></canvas>
+          <canvas id="avatar3d" aria-hidden="true"></canvas>
+          <div class="avatar-loader" id="avatarLoader" aria-hidden="true"><i></i><span>Loading companion</span></div>
+          <button class="stage-layout-btn" id="btnStage" type="button" aria-label="Change layout" aria-pressed="false" title="Layout: split · fullscreen · floating">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          </button>
+          <div class="stage-telemetry">
+            <div class="tel-col">
+              <div class="tel-row"><span>CORE</span><b id="telCore">STANDBY</b></div>
+              <div class="tel-row"><span>BRAIN</span><b id="telModel">LOCAL</b></div>
+            </div>
+            <div class="tel-col right">
+              <div class="tel-row"><span>BATT</span><b id="telBatt">--</b></div>
+              <div class="tel-row"><span>RAM</span><b id="telMem">--</b></div>
+            </div>
+          </div>
+          <div class="stage-foot">
+            <div class="voice-wave" id="voiceWave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="state-pill" id="statePill"><i></i><span id="stateText">STANDBY</span></div>
+            <div class="live-line" id="liveText"></div>
+          </div>
+          <div class="stage-hint" id="stageHint" aria-hidden="true">Drag background · orbit&nbsp;&nbsp;Pinch · zoom&nbsp;&nbsp;Double-tap · reset</div>
+        </section>
+
+        <section class="console welcome-on" id="console">
+          <div class="messages" id="messages" aria-live="polite"></div>
+
+          <div class="welcome" id="welcome">
+            <h1 id="welcomeTitle">Hello!</h1>
+            <p id="welcomeText">What would you like to explore today?</p>
+            <button class="setup-nudge" id="setupNudge" hidden>
+              <span class="pulse-dot"></span>
+              <span id="setupText">Connect a free brain to unlock full intelligence</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+
+          <div class="jarvis-exec" id="jarvisExecCard" hidden>
+            <div class="je-head">
+              <span class="je-dot" aria-hidden="true"></span>
+              <div class="je-title">
+                <b id="jeGoal">EVOXA is working on your request</b>
+                <span id="jeSummary">Planning…</span>
+              </div>
+              <button class="btn small ghost" id="btnJeToggle" type="button" aria-expanded="false">View Plan</button>
+            </div>
+            <div class="je-body" id="jeBody" hidden>
+              <div class="je-steps" id="jeSteps"></div>
+              <div class="je-controls">
+                <button class="btn small ghost" id="btnJePause" type="button">Pause</button>
+                <button class="btn small ghost" id="btnJeCancel" type="button">Cancel Task</button>
+                <button class="btn small ghost" id="btnJeResults" type="button">View Tool Results</button>
+              </div>
+              <pre class="je-raw" id="jeRawResults" hidden></pre>
+            </div>
+          </div>
+
+          <div class="jarvis-confirm" id="jarvisConfirmCard" hidden>
+            <div class="jc-head">
+              <span class="jc-ic" aria-hidden="true">!</span>
+              <div class="jc-txt">
+                <b id="jcTitle">Confirm Action</b>
+                <span id="jcSummary">Authorize external action</span>
+              </div>
+            </div>
+            <div class="jc-actions">
+              <button class="btn small solid" id="btnJcApprove" type="button">Approve &amp; Execute</button>
+              <button class="btn small ghost" id="btnJcDecline" type="button">Decline</button>
+            </div>
+          </div>
+
+          <div class="typing" id="typing" hidden>
+            <span class="typing-orb"></span>
+            <span id="typingText">thinking</span>
+            <span class="dots"><i></i><i></i><i></i></span>
+          </div>
+        </section>
       </div>
-      <div class="stage-foot">
-        <div class="voice-wave" id="voiceWave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="state-pill" id="statePill"><i></i><span id="stateText">STANDBY</span></div>
-        <div class="live-line" id="liveText"></div>
+
+      <!-- Inline Voice Panel: lives inside the Chat page between messages and composer. Not a page, dialog or overlay. -->
+      <div class="voice-panel" id="voicePanel" hidden role="region" aria-label="Voice controls in Chat">
+        <div class="voice-panel-head">
+          <button class="icon-btn" id="voicePanelClose" type="button" aria-label="Hide voice controls">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+      <div class="voice-dest" id="voiceScreen" data-state="idle">
+        <div class="voice-stage">
+          <button class="voice-orb" id="voiceBigMic" type="button" aria-label="Tap to talk">
+            <span class="voice-ring"></span>
+            <span class="voice-ring second"></span>
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 14a3.5 3.5 0 0 0 3.5-3.5V5.5a3.5 3.5 0 1 0-7 0v5A3.5 3.5 0 0 0 12 14zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V19H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59A6 6 0 0 0 18 10.5z"/></svg>
+          </button>
+          <svg class="voice-wave-decor" viewBox="0 0 800 270" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="voiceRibbonGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#69c9ff" stop-opacity=".10"/><stop offset=".48" stop-color="#b48aff" stop-opacity=".17"/><stop offset="1" stop-color="#ff79ce" stop-opacity=".11"/></linearGradient></defs>
+            <path d="M0 132C90 35 155 48 235 120S355 210 430 125 570 35 650 90 745 180 800 105L800 230C720 270 680 190 620 175S520 240 430 185 300 240 220 190 80 175 0 220Z" fill="url(#voiceRibbonGrad)"/>
+            <path d="M0 132C90 35 155 48 235 120S355 210 430 125 570 35 650 90 745 180 800 105M0 220C80 175 140 155 220 190S340 240 430 185 550 155 620 175 720 270 800 230" fill="none" stroke="#ffffff" stroke-opacity=".52" stroke-width="3"/>
+            <circle cx="118" cy="68" r="3.5" fill="#ffffff" opacity=".75"/><circle cx="352" cy="38" r="2.6" fill="#c084fc" opacity=".8"/><circle cx="612" cy="210" r="3.2" fill="#f9a8d4" opacity=".75"/><circle cx="705" cy="92" r="2.4" fill="#ffffff" opacity=".7"/>
+          </svg>
+          <div class="voice-spectrum" id="voiceWaveform" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+
+          <div class="voice-state" id="voiceState" data-state="idle"><i></i><span>Tap to talk</span></div>
+          <div class="voice-error-banner" id="voiceErrorBanner" hidden>
+            <div class="voice-err-copy">
+              <b id="voiceErrTitle">Recognition paused</b>
+              <span id="voiceErrDetail">Tap Retry or switch language.</span>
+            </div>
+            <div class="voice-err-actions">
+              <button class="btn ghost small" id="voiceRetryBtn" type="button">Retry</button>
+              <button class="btn ghost small" id="voiceEcoBtn" type="button">Eco</button>
+              <button class="btn ghost small" id="voiceOfflineBtn" type="button">Offline</button>
+              <button class="btn ghost small" id="voiceSwitchLangBtn" type="button">Language</button>
+            </div>
+          </div>
+
+          <div class="voice-controls">
+            <button class="voice-ctrl" id="voiceInterrupt" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 12v0M8 8v8M12 5v14M16 8v8M20 12v0"/></svg>
+              <span>Interrupt</span>
+            </button>
+            <button class="voice-ctrl" id="voiceMuteToggle" type="button" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-2M12 19v3M8 22h8M3 3l18 18"/></svg>
+              <span id="voiceMuteLbl">Mute</span>
+            </button>
+            <button class="voice-ctrl" id="voiceHandsFreeToggle" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+              <span id="voiceHandsFreeLbl">Hands-free</span>
+            </button>
+            <button class="voice-ctrl" id="voiceSettings2" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.64a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9c.14.37.4.69.74.91.3.2.66.31 1.02.31H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.78z"/></svg>
+              <span>Voice settings</span>
+            </button>
+          </div>
+
+          
+        </div>
+
       </div>
-      <span class="corner c-tl"></span><span class="corner c-tr"></span>
-      <span class="corner c-bl"></span><span class="corner c-br"></span>
+      </div>
     </section>
 
-    <section class="console" id="console">
-      <div class="messages" id="messages" aria-live="polite"></div>
+    <!-- DESTINATION 3: WEB (Integrated Manual Browser + Autonomous AI Research) -->
+    <section class="dest-view web-dest" id="viewWeb" data-dest-view="web" hidden>
+      <div class="web-shell">
+        <div class="web-head-row">
+          <div class="web-mode-switch" role="tablist" aria-label="Browser Mode">
+            <button class="web-mode-btn active" id="btnWebModeManual" type="button" role="tab" aria-selected="true">Browser</button>
+            <button class="web-mode-btn" id="btnWebModeAi" type="button" role="tab" aria-selected="false">AI Overview</button>
+          </div>
+          <div class="web-tabs-strip" id="webTabs"></div>
+          <button class="icon-btn small web-newtab-btn" id="btnWebNewTab" type="button" aria-label="New tab">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
 
-      <div class="welcome" id="welcome">
-        <div class="welcome-kicker"><span></span>NEURAL LINK ESTABLISHED</div>
-        <h1 id="welcomeTitle">Good evening.</h1>
-        <p id="welcomeText">I am Evoxa. Speak, type, or show me something — I can run your phone, search the live web, and remember what matters.</p>
-        <div class="suggest" id="suggest"></div>
-        <button class="setup-nudge" id="setupNudge" hidden>
-          <span class="pulse-dot"></span>
-          <span id="setupText">Connect a free brain to unlock full intelligence</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-      </div>
+        <form class="web-toolbar" id="webOmniboxForm">
+          <button class="icon-btn small" id="btnWebBack" type="button" aria-label="Back" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg>
+          </button>
+          <button class="icon-btn small" id="btnWebFwd" type="button" aria-label="Forward" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+          <div class="web-url-wrap">
+            <img class="web-fav" id="webFavicon" alt="" hidden>
+            <input id="webUrlInput" type="text" placeholder="Search Google or enter URL…" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <button class="web-go-btn" id="btnWebGo" type="submit" aria-label="Search or go">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+            </button>
+          </div>
+          <button class="icon-btn small" id="btnWebReload" type="button" aria-label="Reload or stop">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>
+          </button>
+          <button class="icon-btn small" id="btnWebHome" type="button" aria-label="Browser home">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+          </button>
+          <button class="icon-btn small" id="btnWebDesktop" type="button" aria-label="Desktop site" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+          </button>
+          <button class="icon-btn small" id="btnWebSettings" type="button" aria-label="Browser settings" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="6" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="18" r="1.2" fill="currentColor"/></svg>
+          </button>
+        </form>
 
-      <div class="typing" id="typing" hidden>
-        <span class="typing-orb"></span>
-        <span id="typingText">thinking</span>
-        <span class="dots"><i></i><i></i><i></i></span>
+        <div class="web-progress" id="webProgress" hidden><i id="webProgressBar"></i></div>
+
+        <div class="web-settings-sheet" id="webSettingsSheet" hidden>
+          <label class="row-field" style="margin-bottom:6px">
+            <span>Default Search Engine</span>
+            <select id="webSearchEngine">
+              <option value="google">Google (Default)</option>
+              <option value="bing">Bing</option>
+              <option value="duckduckgo">DuckDuckGo</option>
+            </select>
+          </label>
+          <div class="duo" style="margin-top:6px">
+            <button class="btn small ghost" id="btnWebClearData" type="button">Clear Browsing Data</button>
+            <button class="btn small ghost" id="btnWebRemoteCfg" type="button">Remote Engine Settings</button>
+          </div>
+        </div>
+
+        <div class="web-viewport" id="webViewport">
+          <div class="web-start-page" id="webStartPage">
+            <div class="ws-logo" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/></svg>
+            </div>
+            <h3>EVOXA Private Browser</h3>
+            <p id="webViewportNote">Enter any URL or search query above. Your browsing session stays isolated from AI research.</p>
+            <div class="ws-quick">
+              <button class="chip" type="button" data-quick-url="https://www.google.com">Google</button>
+              <button class="chip" type="button" data-quick-url="https://en.wikipedia.org">Wikipedia</button>
+              <button class="chip" type="button" data-quick-url="https://news.google.com">News</button>
+            </div>
+          </div>
+          <div class="web-error-card" id="webErrorCard" hidden>
+            <h4>Page Unavailable</h4>
+            <p id="webErrorMsg">Could not load this website.</p>
+            <div class="duo" style="margin-top:10px">
+              <button class="btn small solid" id="btnWebRetry" type="button">Reload</button>
+              <button class="btn small ghost" id="btnWebOpenExt" type="button">Open Externally</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="web-ai-pane" id="webAiPane" hidden>
+          <form class="web-ai-form" id="webAiForm">
+            <input id="webAiInput" type="text" placeholder="Ask EVOXA Web Intelligence to research &amp; verify…" autocomplete="off">
+            <button class="btn small solid" id="btnWebAiStart" type="submit">Research</button>
+            <button class="btn small ghost" id="btnWebAiStop" type="button" hidden>Stop</button>
+          </form>
+          <div class="web-ai-bar">
+            <span class="shell-badge" id="webAiStatus">READY</span>
+            <span class="web-ai-step" id="webAiStep">Idle — isolated autonomous browser session</span>
+            <button class="btn small ghost" id="btnWebAiManual" type="button">Browse Manually</button>
+          </div>
+          <div class="web-ai-url" id="webAiCurrentUrl">No active page inspection yet.</div>
+          <div class="web-ai-trace" id="webAiQueryTrace" hidden></div>
+          <div class="web-ai-metrics" id="webAiMetrics" hidden>
+            <span class="wam-pill" id="wamPages">0 pages read</span>
+            <span class="wam-pill" id="wamSources">0 usable sources</span>
+            <span class="wam-pill" id="wamClaims">0 claims checked</span>
+          </div>
+
+          <div class="web-ai-answer" id="webAiAnswerBox" hidden>
+            <div class="wao-head">
+              <b>EVOXA AI RESEARCH</b>
+              <span class="wao-badge ans-badge" id="webAiAnswerBadge">SYNTHESIZING</span>
+            </div>
+            <div class="waa-body md-body" id="webAiAnswerText"></div>
+          </div>
+
+          <div class="web-ai-overview" id="webAiOverviewBox" hidden>
+            <div class="wao-head">
+              <b>Google AI Overview</b>
+              <span class="wao-badge" id="webAiOverviewBadge">AI-GENERATED · UNVERIFIED</span>
+            </div>
+            <p id="webAiOverviewText"></p>
+            <div class="wao-cits" id="webAiOverviewCits"></div>
+          </div>
+
+          <div class="section-head" style="margin-top:8px"><h3>Sources Opened &amp; Verified</h3><span id="webAiSrcCount">0</span></div>
+          <div class="list" id="webAiSources"></div>
+        </div>
       </div>
     </section>
+
+    <!-- DESTINATION 2: AI & MODELS (replaces the old Voice page; shares the canonical brain panel) -->
+    <section class="dest-view" id="viewModels" data-dest-view="models" hidden>
+      <div class="page-pad" id="modelsPagePad">
+        <div class="page-head">
+          <div>
+            <h2>AI &amp; Models</h2>
+            <p>Local offline models, cloud brains, agent brains, routing &amp; endpoints</p>
+          </div>
+          <span class="shell-badge">AI HUB</span>
+        </div>
+        <div class="brain-panel" id="modelsBrainMount"></div>
+      </div>
+    </section>
+
+    <!-- DESTINATION 4: ACTIVITY -->
+    <section class="dest-view" id="viewActivity" data-dest-view="activity" hidden>
+      <div class="page-pad" id="activityShell">
+        <div class="page-head">
+          <div>
+            <h2>Activity</h2>
+            <p>Scheduled tasks, reminders &amp; upcoming AI actions</p>
+          </div>
+          <span class="shell-badge">HUB</span>
+        </div>
+
+        <div class="activity-empty-card" id="activityEmptyCard">
+          <div class="act-ic" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+          </div>
+          <h3>Jarvis Activity &amp; Scheduled Tasks</h3>
+          <p>Real autonomous task runs and Android-scheduled reminders appear here automatically.</p>
+        </div>
+
+        <div class="section-head" style="margin-top:8px"><h3>Autonomous Task Executions</h3><span id="actTaskCount">0</span></div>
+        <div class="list" id="activityTaskList"></div>
+
+        <div class="section-head"><h3>Scheduled Reminders</h3><span id="actSchedCount">0</span></div>
+        <div class="list" id="activitySchedList"></div>
+
+        <div class="activity-slots" style="margin-top:12px">
+          <div class="act-slot">
+            <span class="sr-ic ic-indigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg></span>
+            <div><b>Upcoming Scheduled Tasks</b><span>Planned task &amp; action queue</span></div>
+          </div>
+          <div class="act-slot">
+            <span class="sr-ic ic-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
+            <div><b>Reminders &amp; Automations</b><span>Time-based and recurring triggers</span></div>
+          </div>
+          <div class="act-slot">
+            <span class="sr-ic ic-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></span>
+            <div><b>Activity Timeline</b><span>Pending &amp; completed execution history</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DESTINATION 5: SETTINGS -->
+    <section class="dest-view" id="viewSettings" data-dest-view="settings" hidden>
+      <div class="settings-shell">
+        <div class="settings-sub-head" id="settingsSubHead" hidden>
+          <button class="icon-btn" id="btnSettingsBack" type="button" aria-label="Back to Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <div class="settings-sub-titles">
+            <h2 id="settingsSubTitle">Settings</h2>
+            <span id="settingsSubDesc" hidden></span>
+          </div>
+        </div>
+
+        <div class="settings-scroll" id="settingsScroll">
+          <!-- Settings Dashboard (Categorized Menu) -->
+          <div class="panel active" data-panel="menu">
+            <div class="page-head" style="margin-bottom:10px">
+              <div>
+                <h2>Settings</h2>
+                <p>Configure EVOXA &amp; connected capabilities</p>
+              </div>
+            </div>
+
+            <label class="search-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.4-4.4"/></svg>
+              <input id="settingsSearch" type="search" placeholder="Search settings..." autocomplete="off">
+            </label>
+
+            <div class="settings-cat-label">Account</div>
+            <nav class="settings-menu" id="tabs">
+              <button class="tab-btn settings-row" data-tab="account" type="button">
+                <span class="sr-ic ic-purple" id="profileAvatar">E</span>
+                <span class="sr-txt"><b id="profileName">Account &amp; Profile</b><span id="profileEmail">Personal profile &amp; companion bond</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+
+              <div class="settings-cat-label">AI &amp; Intelligence</div>
+              <button class="tab-btn settings-row" data-tab="brain" type="button">
+                <span class="sr-ic ic-indigo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5a3 3 0 0 0-3 3v.2a3.2 3.2 0 0 0-1.1 6.1A3.4 3.4 0 0 0 8 19.5h1M15 4.5a3 3 0 0 1 3 3v.2a3.2 3.2 0 0 1 1.1 6.1A3.4 3.4 0 0 1 16 19.5h-1"/><path d="M9 4.5v15M15 4.5v15M9 9h2M13 9h2M9 14h2M13 14h2"/></svg></span>
+                <span class="sr-txt"><b>AI &amp; Models</b><span>Local offline models, cloud brains, routing &amp; endpoints</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+              <button class="tab-btn settings-row" id="btnSetMemory" data-tab="memory" type="button">
+                <span class="sr-ic ic-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></span>
+                <span class="sr-txt"><b>Memory</b><span>Long-term personal knowledge, notes &amp; backups</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+
+              <div class="settings-cat-label">Voice &amp; Audio</div>
+              <button class="tab-btn settings-row" data-tab="voice" type="button">
+                <span class="sr-ic ic-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg></span>
+                <span class="sr-txt"><b>Voice &amp; Audio</b><span>Voice modes, TTS, wake word, hands-free &amp; diagnostics</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+              <button class="tab-btn settings-row" id="btnSetAssistant" data-tab="assistant" type="button">
+                <span class="sr-ic ic-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.5l2.5 2.5 4.8-5.2"/></svg></span>
+                <span class="sr-txt"><b>Digital Assistant</b><span>System default assistant, background overlay &amp; wake</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+              <button class="tab-btn settings-row" id="btnSetComputerUse" data-tab="computeruse" type="button">
+                <span class="sr-ic ic-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 20h8M12 18v2M8.5 10.5l2 2 4.5-4.5"/></svg></span>
+                <span class="sr-txt"><b>Computer Use &amp; Skydive Live</b><span>Screen control, visual annotations, safety confirmations &amp; emergency stop</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+
+              <div class="settings-cat-label">Application</div>
+              <button class="tab-btn settings-row" data-tab="appearance" type="button">
+                <span class="sr-ic ic-pink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="9.5" cy="10" r="1" fill="currentColor"/><circle cx="14.5" cy="10" r="1" fill="currentColor"/><circle cx="12" cy="14.5" r="1" fill="currentColor"/></svg></span>
+                <span class="sr-txt"><b>Appearance</b><span>Themes, colors, typography &amp; motion</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+
+              <div class="settings-cat-label">Integrations</div>
+              <button class="tab-btn settings-row" data-tab="whatsapp" type="button">
+                <span class="sr-ic ic-whatsapp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L4 20l1.2-4.4A8.4 8.4 0 1 1 21 11.5z"/><path d="M8.5 9.5c0 3.3 2.7 6 6 6 .6 0 1.3-.6 1.3-1.2 0-.3-1.6-1.1-1.9-1-.4.2-.6.9-1 .9-1.1 0-3.1-2-3.1-3.1 0-.4.7-.6.9-1 .1-.3-.7-1.9-1-1.9-.6 0-1.2.7-1.2 1.3z"/></svg></span>
+                <span class="sr-txt"><b>WhatsApp</b><span>Messaging automation, alerts &amp; delivery</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+              <button class="tab-btn settings-row" data-tab="integrations" type="button">
+                <span class="sr-ic ic-violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.7 10.7l6.6-3.4M8.7 13.3l6.6 3.4"/></svg></span>
+                <span class="sr-txt"><b>Connected APIs &amp; MCP</b><span>Public APIs, research, weather, news &amp; HTTP MCP</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+
+              <div class="settings-cat-label">System</div>
+              <button class="tab-btn settings-row" data-tab="system" type="button">
+                <span class="sr-ic ic-sky"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="12" r="3"/><path d="M12 7v2M12 15v2M7 12h2M15 12h2"/></svg></span>
+                <span class="sr-txt"><b>System &amp; Permissions</b><span>Android access, telemetry &amp; background bar</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+
+              <div class="settings-cat-label">Companion</div>
+              <button class="tab-btn settings-row" data-tab="companion" type="button">
+                <span class="sr-ic ic-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-3.8 3.1-6.5 7-6.5s7 2.7 7 6.5"/></svg></span>
+                <span class="sr-txt"><b>3D Companion</b><span>Avatar visibility &amp; stage layout</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+
+              <div class="settings-cat-label">About &amp; Support</div>
+              <button class="tab-btn settings-row" data-tab="about" type="button">
+                <span class="sr-ic ic-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6h.01"/></svg></span>
+                <span class="sr-txt"><b>About EVOXA</b><span>Version 10.3.25 · updates &amp; support</span></span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+            </nav>
+          </div>
+
+          <!-- Settings -> Memory (Relocated from bottom navigation) -->
+          <div class="panel" id="panelMemory" data-panel="memory">
+            <div class="memory-hero-card">
+              <span class="mh-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5a3 3 0 0 0-3 3v.2a3.2 3.2 0 0 0-1.1 6.1A3.4 3.4 0 0 0 8 19.5h1M15 4.5a3 3 0 0 1 3 3v.2a3.2 3.2 0 0 1 1.1 6.1A3.4 3.4 0 0 1 16 19.5h-1"/><path d="M9 4.5v15M15 4.5v15"/></svg></span>
+              <div class="mh-meta">
+                <span>Total Memories</span>
+                <b id="memoryTotalCount">0</b>
+              </div>
+              <div class="mh-breakdown">
+                <span><b id="factCountStat">0</b> Facts</span>
+                <span><b id="noteCountStat">0</b> Notes</span>
+                <span><b id="taskCountStat">0</b> Tasks</span>
+              </div>
+            </div>
+
+            <label class="search-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.4-4.4"/></svg>
+              <input id="memorySearch" type="search" placeholder="Search facts, notes, tasks..." autocomplete="off">
+            </label>
+
+            <div class="mem-tabs" id="memTabs">
+              <button class="mem-tab active" data-mtab="facts" type="button">Facts <small id="factCount">0</small></button>
+              <button class="mem-tab" data-mtab="notes" type="button">Notes <small id="noteCount">0</small></button>
+              <button class="mem-tab" data-mtab="tasks" type="button">Tasks <small id="taskCount">0</small></button>
+              <button class="mem-tab" data-mtab="backup" type="button">Backup</button>
+            </div>
+
+            <div class="mem-pane active" data-mpane="facts">
+              <form class="inline-add" id="factForm">
+                <input id="factInput" type="text" placeholder="Add a long-term fact about you…" autocomplete="off">
+                <button class="btn small solid" type="submit">Add</button>
+              </form>
+              <div class="list" id="factList" style="margin-top:10px"></div>
+            </div>
+
+            <div class="mem-pane" data-mpane="notes">
+              <div class="list" id="noteList"></div>
+            </div>
+
+            <div class="mem-pane" data-mpane="tasks">
+              <div class="list" id="taskList"></div>
+            </div>
+
+            <div class="mem-pane" data-mpane="backup">
+              <div class="callout" style="margin-top:0;margin-bottom:12px">Memory lives locally on this device. Export a JSON backup or restore one from your clipboard.</div>
+              <div class="duo">
+                <button class="btn ghost" id="btnExport" type="button">Copy backup</button>
+                <button class="btn ghost" id="btnImport" type="button">Restore backup</button>
+              </div>
+              <button class="btn danger" id="btnClearHistory" type="button">Clear active conversation</button>
+            </div>
+          </div>
+
+          <!-- Settings -> Account -->
+          <div class="panel" data-panel="account">
+            <label class="row-field"><span>Your name</span><input id="userName" type="text" placeholder="What should I call you?" autocomplete="off"></label>
+            <div class="section-head"><h3>Companion Relationship</h3><span id="relLevel">Acquaintance</span></div>
+            <div class="rel-card">
+              <div class="rel-meter"><div class="rel-fill" id="relFill"></div></div>
+              <div class="rel-stats" id="relStats">—</div>
+              <div class="rel-mood" id="relMood">—</div>
+            </div>
+            <div class="toggle-row">
+              <div><b>Mature mode (18+)</b><span>Romantic companion tone for adults — always non-explicit. Needs DOB below.</span></div>
+              <button class="switch" id="swMature" role="switch" aria-checked="false" type="button"><i></i></button>
+            </div>
+            <label class="row-field" style="margin-top:8px"><span>Date of birth</span><input id="dobInput" type="date"><button class="btn small ghost" id="btnDob" type="button">Save</button></label>
+            <button class="btn ghost wide" id="btnRelReset" type="button">Reset relationship</button>
+          </div>
+
+          <!-- Settings -> AI & Intelligence (Brain): shared with AI & Models destination -->
+          <div class="panel" data-panel="brain" id="settingsBrainMount">
+            <div class="brain-panel" id="brainPanelContent">
+            <div class="auto-brain-card">
+              <span class="ab-ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.1 6.4L20.5 10l-6.4 1.6L12 18l-2.1-6.4L3.5 10l6.4-1.6L12 2z"/></svg></span>
+              <div class="ab-txt">
+                <b>Auto Mode</b>
+                <span>Smart routing &amp; automatic fallback</span>
+              </div>
+              <button class="switch" id="swAutoBrain" role="switch" aria-checked="true" type="button"><i></i></button>
+            </div>
+
+            <div class="section-head"><h3>Local Models (On-Device · Zero Quota)</h3><span id="localModelsSummary">Checking hardware…</span></div>
+            <div class="local-device-card" id="localDeviceCard">
+              <div class="ldc-top">
+                <div>
+                  <b id="ldcTitle">On-Device Inference Engine</b>
+                  <span id="ldcMeta">Detecting RAM, storage &amp; ARM64 runtime…</span>
+                </div>
+                <button class="btn small ghost" id="btnLocalUnload" type="button" hidden>Unload</button>
+              </div>
+            </div>
+            <div id="localModelsList" class="local-models"></div>
+
+            <div class="section-head"><h3>Hybrid Routing &amp; Fallback</h3></div>
+            <label class="row-field">
+              <span>Preferred local model</span>
+              <select id="selPreferredLocal"><option value="">Auto-select best installed</option></select>
+            </label>
+            <div class="glass-group" style="margin-bottom:8px">
+              <div class="toggle-row">
+                <div><b>Auto-fallback on cloud limit</b><span>Switch cleanly to your installed local model when a cloud quota hits limit</span></div>
+                <button class="switch" id="swAutoLocalFallback" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+            </div>
+            <label class="row-field">
+              <span>Local context window</span>
+              <select id="localContextSel">
+                <option value="0">Auto (recommended for RAM)</option>
+                <option value="1024">1024 tokens (lowest RAM)</option>
+                <option value="2048">2048 tokens (balanced)</option>
+                <option value="4096">4096 tokens (6–8 GB+ RAM)</option>
+              </select>
+            </label>
+            <label class="row-field">
+              <span>Local CPU threads</span>
+              <select id="localThreadsSel">
+                <option value="0">Auto</option>
+                <option value="2">2 threads (coolest)</option>
+                <option value="4">4 threads (balanced)</option>
+                <option value="6">6 threads (fast)</option>
+              </select>
+            </label>
+
+            <div class="section-head"><h3>Available AI Providers</h3></div>
+            <div id="providerList" class="providers"></div>
+
+            <div class="section-head"><h3>Agent Brain Providers</h3></div>
+            <div class="callout" style="margin:0 0 10px">Connect OpenCode, Google Antigravity, OpenAI Codex, or Anthropic Claude Code strictly as EVOXA assistant brains (Keystore-encrypted credentials, non-coding mode).</div>
+            <div id="agentBrainList" class="providers"></div>
+
+            <div class="section-head"><h3>Response Configuration</h3></div>
+            <div class="slider-card">
+              <div class="slider-head"><span>Creativity</span><b id="tempVal">0.75</b></div>
+              <input type="range" id="temperature" min="0" max="1.2" step="0.05">
+            </div>
+            <div class="slider-card">
+              <div class="slider-head"><span>Max reply</span><b id="tokensVal">1600</b></div>
+              <input type="range" id="maxTokens" min="256" max="4096" step="128">
+            </div>
+            <label class="row-field">
+              <span>Routing</span>
+              <select id="routing"><option value="auto">Auto · smart fallback</option></select>
+            </label>
+            <label class="row-field">
+              <span>Routing policy</span>
+              <select id="routingPolicy">
+                <option value="automatic">Automatic · cloud + local fallback</option>
+                <option value="preferred">Preferred brain · with fallback</option>
+                <option value="local_only">Local only · offline &amp; private</option>
+                <option value="cloud_only">Cloud only · never use local model</option>
+                <option value="task_based">Task-based · match complexity</option>
+                <option value="reliability_first">Reliability-first · healthy brains</option>
+                <option value="speed_oriented">Speed-oriented · fastest tokens/s</option>
+                <option value="manual">Manual · strict provider only</option>
+              </select>
+            </label>
+            <div class="glass-group" style="margin-bottom:8px">
+              <div class="toggle-row">
+                <div><b>Autonomous planning</b><span>Break complex goals into multi-step plans &amp; verify sources</span></div>
+                <button class="switch" id="swAutoPlan" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Confirm external actions</b><span>Ask before consequential messages, writes or deletions</span></div>
+                <button class="switch" id="swConfirmActions" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+            </div>
+
+            <div class="ep-section" id="customEpSection">
+              <button class="ep-section-head" id="btnToggleCustomSection" type="button" aria-expanded="false" aria-controls="customEpBody">
+                <span class="ep-sec-txt">
+                  <b>Custom endpoints</b>
+                  <span>OpenAI-compatible · your servers</span>
+                </span>
+                <span class="p-badge ep-sec-count" id="customEpCount">0</span>
+                <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+              </button>
+              <div class="ep-section-body" id="customEpBody">
+                <div id="customList" class="providers"></div>
+                <button class="btn ghost" id="btnAddCustom" type="button" style="margin-top:8px">+ Add endpoint</button>
+              </div>
+            </div>
+            </div>
+          </div>
+
+          <!-- Settings -> Voice & Interaction -->
+          <div class="panel" data-panel="voice">
+            <div class="section-head"><h3>Voice &amp; Audio</h3><span>Engine modes, Live model, TTS &amp; hands-free</span></div>
+            <div class="glass-group">
+              <div class="toggle-row">
+                <div><b>Default Voice Mode</b><span>Auto routes commands locally, Live when enabled</span></div>
+                <select id="voiceModeSel" class="layout-sel" aria-label="Voice Engine Mode">
+                  <option value="auto">Auto (Dual Engine)</option>
+                  <option value="live">Live Conversation (Gemini Live)</option>
+                  <option value="eco">Eco (Single Utterance STT)</option>
+                  <option value="offline">Offline (Strict On-Device)</option>
+                </select>
+              </div>
+              <div class="toggle-row">
+                <div><b>Use Gemini Live in Auto</b><span>Stream continuous 16kHz PCM audio when Gemini key &amp; network are ready</span></div>
+                <button class="switch" id="swAutoUseLive" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Gemini Live Model</b><span>Verified BidiGenerateContent WebSocket models from EVOXA's native compatibility registry</span></div>
+                <select id="geminiLiveModelSel" class="layout-sel" aria-label="Gemini Live Model">
+                  <option value="">Loading verified models…</option>
+                </select>
+              </div>
+              <div class="voice-model-info" id="geminiLiveModelInfo">Checking native Live model registry…</div>
+              <div class="toggle-row">
+                <div><b>Gemini Live Voice</b><span>Prebuilt bidirectional audio persona</span></div>
+                <select id="geminiLiveVoiceSel" class="layout-sel" aria-label="Gemini Live Voice">
+                  <option value="Aoede">Aoede</option>
+                  <option value="Puck">Puck</option>
+                  <option value="Charon">Charon</option>
+                  <option value="Kore">Kore</option>
+                  <option value="Fenrir">Fenrir</option>
+                  <option value="Zephyr">Zephyr</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="row-field" id="voiceSelectRow">
+              <span>Voice</span>
+              <select id="voiceSelect"><option value="">System default</option></select>
+            </label>
+            <div class="slider-card">
+              <div class="slider-head"><span>Voice Speed</span><b id="rateVal">0.98</b></div>
+              <input type="range" id="voiceRate" min="0.6" max="1.5" step="0.02">
+            </div>
+            <div class="slider-card">
+              <div class="slider-head"><span>Voice Pitch</span><b id="pitchVal">0.95</b></div>
+              <input type="range" id="voicePitch" min="0.6" max="1.4" step="0.02">
+            </div>
+
+            <div class="glass-group">
+              <div class="toggle-row">
+                <div><b>Speak replies</b><span>Evoxa talks back using the on-device voice engine</span></div>
+                <button class="switch" id="swSpeak" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Wake Word</b><span>Say “Evoxa” while open or armed in background</span></div>
+                <button class="switch" id="swWake" role="switch" aria-checked="false" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Hands-Free Mode</b><span>Listen again automatically after spoken replies</span></div>
+                <button class="switch" id="swVoiceLoop" role="switch" aria-checked="false" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Interrupt by speaking</b><span>Talk over Evoxa's answer to interrupt</span></div>
+                <button class="switch" id="swBargeIn" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Phone voice input</b><span>Use the phone's own voice screen as fallback</span></div>
+                <button class="switch" id="swSystemStt" role="switch" aria-checked="false" type="button"><i></i></button>
+              </div>
+            </div>
+
+            <div class="section-head"><h3>Hearing Intelligence &amp; Languages</h3><span>Unified across Chat, Voice &amp; Assistant</span></div>
+            <div class="glass-group">
+              <div class="toggle-row">
+                <div><b>Recognition Engine</b><span>On-device stays strictly private offline</span></div>
+                <select id="hearingEngineSel" class="layout-sel" aria-label="Recognition Engine">
+                  <option value="auto">Automatic (Smart)</option>
+                  <option value="on_device">On-Device Only</option>
+                  <option value="sherpa">sherpa-onnx Hindi/Hinglish (offline)</option>
+                  <option value="cloud">Cloud Whisper (Groq Key)</option>
+                </select>
+              </div>
+              <div class="toggle-row">
+                <div><b>Language &amp; Accent</b><span>Indian English, Hindi, Hinglish &amp; regional</span></div>
+                <select id="hearingLangSel" class="layout-sel" aria-label="Spoken Language">
+                  <option value="auto">Auto Multilingual</option>
+                  <option value="en-IN">English (India)</option>
+                  <option value="hi-IN">Hindi / Hinglish</option>
+                  <option value="en-US">English (US)</option>
+                  <option value="en-GB">English (UK)</option>
+                  <option value="bn-IN">Bengali (bn-IN)</option>
+                  <option value="ta-IN">Tamil (ta-IN)</option>
+                  <option value="te-IN">Telugu (te-IN)</option>
+                  <option value="mr-IN">Marathi (mr-IN)</option>
+                  <option value="gu-IN">Gujarati (gu-IN)</option>
+                  <option value="pa-IN">Punjabi (pa-IN)</option>
+                  <option value="kn-IN">Kannada (kn-IN)</option>
+                  <option value="ml-IN">Malayalam (ml-IN)</option>
+                  <option value="ur-IN">Urdu (ur-IN)</option>
+                </select>
+              </div>
+              <div class="toggle-row">
+                <div><b>Transcript Script</b><span>Keep Hindi words natural or Romanize</span></div>
+                <select id="hearingScriptSel" class="layout-sel" aria-label="Script Style">
+                  <option value="mixed">Natural Mixed</option>
+                  <option value="original">Original Script</option>
+                  <option value="hinglish">Romanized Hinglish</option>
+                </select>
+              </div>
+              <div class="toggle-row">
+                <div><b>Speech-End Patience</b><span>Allow natural pauses without cutting off final words</span></div>
+                <select id="hearingPatienceSel" class="layout-sel" aria-label="Speech Patience">
+                  <option value="balanced">Normal Conversation</option>
+                  <option value="patient">Patient Listening</option>
+                  <option value="long_explanation">Long Explanation</option>
+                  <option value="noisy">Noisy Environment</option>
+                  <option value="slow">Slow Speech</option>
+                  <option value="multilingual">Multilingual / Hinglish</option>
+                  <option value="quick">Quick Commands</option>
+                </select>
+              </div>
+              <div class="toggle-row">
+                <div><b>Cloud Fallback on Failure</b><span>Retry with Groq Whisper when local/OS misses (requires key, disabled in Local Only)</span></div>
+                <button class="switch" id="swHearingCloudFallback" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+            </div>
+
+            <div class="section-head" style="margin-top:14px"><h3>Notification Reading Privacy</h3><span>Explicit permission &amp; per-source control</span></div>
+            <div class="glass-group">
+              <div class="toggle-row">
+                <div><b>Allow Notification Summaries</b><span>Never uploads notifications to cloud or logs without your opt-in</span></div>
+                <button class="switch" id="swNotifReadEnabled" role="switch" aria-checked="false" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>WhatsApp Messages</b><span>Allow voice summary of WhatsApp alerts</span></div>
+                <button class="switch" id="swNotifWa" role="switch" aria-checked="false" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Email Alerts</b><span>Allow voice summary of email notifications</span></div>
+                <button class="switch" id="swNotifEmail" role="switch" aria-checked="false" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Other System Notifications</b><span>Allow summary of general app notifications</span></div>
+                <button class="switch" id="swNotifSystem" role="switch" aria-checked="false" type="button"><i></i></button>
+              </div>
+            </div>
+
+            <label class="row-field" style="margin-top:10px">
+              <span>Custom Vocabulary (names, terms)</span>
+              <input id="hearingVocabInput" type="text" placeholder="e.g. EVOXA, Qwen 3.5, Bengaluru" autocomplete="off">
+            </label>
+
+            <div class="callout" id="voiceBackgroundNote">Background wake word needs the microphone permission, the EVOXA foreground service notification and battery optimization exemption. Android may still pause mic access when the screen is locked, during calls, or when battery saver restricts background apps — EVOXA never claims background listening works when Android blocks it.</div>
+            <div class="callout" id="voiceStatus">Checking microphone and voice engine…</div>
+            <div class="duo" style="margin-top:10px">
+              <button class="btn ghost" id="btnTestVoice" type="button">Test voice</button>
+              <button class="btn ghost" id="btnTestMic" type="button">Test microphone</button>
+            </div>
+
+            <div class="section-head" style="margin-top:14px"><h3>Voice Session</h3><span>Engine, status & session controls</span></div>
+            <div class="glass-group" id="voiceSessionSettingsGroup">
+              <div class="voice-mode-bar" id="voiceModeBar" role="tablist" aria-label="Voice Engine Mode">
+            <button class="voice-mode-pill active" data-voice-mode="auto" type="button" role="tab" aria-selected="true" title="Recommended: Dual Engine smart router">Auto</button>
+            <button class="voice-mode-pill" data-voice-mode="live" type="button" role="tab" aria-selected="false" title="Gemini Live continuous bidirectional audio">Live</button>
+            <button class="voice-mode-pill" data-voice-mode="eco" type="button" role="tab" aria-selected="false" title="Single-utterance SpeechRecognizer + configured brain">Eco</button>
+            <button class="voice-mode-pill" data-voice-mode="offline" type="button" role="tab" aria-selected="false" title="Strict on-device STT, local brain &amp; TTS">Offline</button>
+          </div>
+              <div class="voice-telemetry-strip" id="voiceTelemetryStrip">
+            <span class="vt-pill" id="voiceMicBadge">Mic Off</span>
+            <span class="vt-pill" id="voiceBrainBadge">Auto · Dual Engine</span>
+            <span class="vt-pill" id="voicePrivacyBadge">Local Ready</span>
+          </div>
+              <div class="voice-title" id="voiceTitle">Tap to talk</div>
+          <div class="voice-sub" id="voiceSubLabel">or say “Hey EVOXA”</div>
+          <div class="voice-runtime-meta" id="voiceRuntimeMeta" aria-live="polite"></div>
+              <div class="voice-live-transcript" id="voiceLiveTranscript"></div>
+              <div class="voice-turn-feed" id="voiceTurnFeed" hidden>
+            <div class="vtf-card user" id="voiceTurnUserCard" hidden>
+              <span class="vtf-role">You</span>
+              <p id="voiceLastUserText"></p>
+            </div>
+            <div class="vtf-card assistant" id="voiceTurnBotCard" hidden>
+              <span class="vtf-role" id="voiceLastBotRole">EVOXA</span>
+              <p id="voiceLastBotText"></p>
+            </div>
+            <div class="vtf-card task" id="voiceTaskCard" hidden>
+              <span class="vtf-role" id="voiceTaskTitle">Device Action</span>
+              <p id="voiceTaskDetail"></p>
+            </div>
+          </div>
+              <div class="voice-secondary-bar">
+            <label class="voice-lang-wrap" for="voiceQuickLang">
+              <span>Language</span>
+              <select id="voiceQuickLang" aria-label="Voice recognition language">
+                <option value="auto">Auto</option>
+                <option value="en-IN">en-IN</option>
+                <option value="hi-IN">hi-IN</option>
+                <option value="en-US">en-US</option>
+                <option value="bn-IN">bn-IN</option>
+                <option value="ta-IN">ta-IN</option>
+                <option value="te-IN">te-IN</option>
+                <option value="mr-IN">mr-IN</option>
+                <option value="gu-IN">gu-IN</option>
+                <option value="pa-IN">pa-IN</option>
+                <option value="kn-IN">kn-IN</option>
+                <option value="ml-IN">ml-IN</option>
+                <option value="ur-IN">ur-IN</option>
+              </select>
+            </label>
+            <button class="btn ghost small" id="voiceEndSession" type="button">End session</button>
+          </div>
+            </div>
+
+            <div class="section-head" style="margin-top:14px"><h3>Hearing Diagnostics</h3><span id="hearingDiagBadge">Ready</span></div>
+            <div class="hearing-diag-card" id="hearingDiagBox">Loading audio &amp; STT telemetry…</div>
+            <div class="duo" style="margin-top:8px">
+              <button class="btn ghost" id="btnHearingRefresh" type="button">Refresh Telemetry</button>
+              <button class="btn ghost" id="btnHearingSample" type="button">1.2s Mic Capture Test</button>
+            </div>
+            <button class="btn ghost wide" id="btnVoiceLog" type="button" style="margin-top:8px">Copy voice log</button>
+          </div>
+
+          <!-- Settings -> Digital Assistant -->
+          <div class="panel" id="panelAssistant" data-panel="assistant">
+            <div class="da-hero-card">
+              <div class="da-hero-top">
+                <div>
+                  <div class="da-hero-title">EVOXA System Assistant</div>
+                  <div class="da-hero-sub" id="daDefaultLabel">Checking Android assistant status…</div>
+                </div>
+                <span class="da-badge" id="daRoleBadge">Checking…</span>
+              </div>
+              <div class="da-hero-actions">
+                <button class="btn solid" id="btnDaSetDefault" type="button">Set EVOXA as Default</button>
+                <button class="btn ghost" id="btnDaSystemSettings" type="button">Android Settings</button>
+                <button class="btn ghost" id="btnDaPreview" type="button">Preview Overlay</button>
+              </div>
+            </div>
+
+            <div class="section-head"><h3>Permissions &amp; Capabilities</h3><span id="daVisStatus">VoiceInteractionService</span></div>
+            <div class="da-status-list" id="daStatusList"></div>
+
+            <div class="section-head"><h3>Assistant Behavior</h3></div>
+            <div class="glass-group">
+              <div class="toggle-row">
+                <div><b>Background Wake Word</b><span>Listen via foreground service when app is closed</span></div>
+                <button class="switch" id="swDaWake" role="switch" aria-checked="false" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Auto-Speak Replies</b><span>Speak answers aloud inside the assistant overlay</span></div>
+                <button class="switch" id="swDaAutoSpeak" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Screen Assist Context</b><span>Allow EVOXA to inspect visible screen when asked</span></div>
+                <button class="switch" id="swDaScreen" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Camera Capture</b><span>Allow quick camera snapshots from assistant overlay</span></div>
+                <button class="switch" id="swDaCamera" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+            </div>
+
+            <label class="row-field" style="margin-top:10px">
+              <span>Wake phrase</span>
+              <input id="daWakePhrase" type="text" value="Hey EVOXA" autocomplete="off">
+            </label>
+
+            <div class="callout" id="daHotwordNote" style="margin-top:10px">
+              On Android, hardware always-on DSP hotword detection is restricted to system-privileged assistants. EVOXA uses an explicit foreground listener when Wake Word is enabled, alongside standard Android Power/Home/Swipe-corner Digital Assistant triggers.
+            </div>
+          </div>
+
+          <!-- Settings -> Computer Use & Skydive Live Mode -->
+          <div class="panel" id="panelComputerUse" data-panel="computeruse">
+            <div class="da-hero-card">
+              <div class="da-hero-top">
+                <div>
+                  <div class="da-hero-title">EVOXA Computer Use · Skydive Live</div>
+                  <div class="da-hero-sub" id="cuHeroStatus">Checking Accessibility &amp; Screen Capture…</div>
+                </div>
+                <span class="da-badge" id="cuHeroBadge">Checking…</span>
+              </div>
+              <div class="da-hero-actions">
+                <button class="btn solid" id="btnCuOpenA11y" type="button">Accessibility Setup</button>
+                <button class="btn ghost" id="btnCuStartProj" type="button">Share Screen</button>
+                <button class="btn ghost" id="btnCuInspectNow" type="button">Inspect Screen</button>
+              </div>
+            </div>
+
+            <div class="section-head"><h3>Automation &amp; Safety Controls</h3><span id="cuLockBadge">Unlocked</span></div>
+            <div class="glass-group">
+              <div class="toggle-row">
+                <div><b>Enable Computer Use Engine</b><span>Allow cross-app UI inspection, tap/type automation &amp; verification</span></div>
+                <button class="switch" id="swCuEnabled" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Skydive Live Screen Mode</b><span>Live voice steering, real-time step verification &amp; HUD controls</span></div>
+                <button class="switch" id="swSkydiveLive" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Require High-Risk Confirmations</b><span>Ask user before payments, deletions, account changes or submissions</span></div>
+                <button class="switch" id="swCuConfirm" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Confirm Before Sending Messages</b><span>Verify exact recipient &amp; text before tapping Send in messaging apps</span></div>
+                <button class="switch" id="swCuAskSend" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>On-Screen Visual Annotations</b><span>Highlight target boxes, circles &amp; step badges safely (never over passwords)</span></div>
+                <button class="switch" id="swCuAnnotations" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Floating Live HUD Pill</b><span>Show non-blocking status bar with Pause &amp; red STOP takeover button</span></div>
+                <button class="switch" id="swCuHud" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Vision Screen Grounding</b><span>Attach masked screenshots alongside Accessibility hierarchy when available</span></div>
+                <button class="switch" id="swCuVision" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+            </div>
+
+            <div class="section-head" style="margin-top:12px"><h3>Capture &amp; Verification Timing</h3></div>
+            <label class="row-field">
+              <span>Screen frame capture quality</span>
+              <select id="cuCaptureSpeedSel">
+                <option value="fast">Fast (540px · low bandwidth)</option>
+                <option value="balanced">Balanced (768px · adaptive diff gate)</option>
+                <option value="detail">High Detail (1024px · dense UI)</option>
+              </select>
+            </label>
+            <label class="row-field">
+              <span>Post-action UI verification delay</span>
+              <select id="cuVerifyWaitSel">
+                <option value="250">Fast (250 ms)</option>
+                <option value="450">Balanced (450 ms)</option>
+                <option value="750">Patient (750 ms · slow animations)</option>
+              </select>
+            </label>
+
+            <div class="section-head" style="margin-top:12px"><h3>Live Session Diagnostics &amp; Takeover</h3><span id="cuDiagFrames">0 frames</span></div>
+            <div class="hearing-diag-card" id="cuDiagBox">Loading Computer Use status…</div>
+            <div class="duo" style="margin-top:8px">
+              <button class="btn ghost" id="btnCuStopProj" type="button">Stop Screen Share</button>
+              <button class="btn ghost" id="btnCuEmergencyStop" type="button" style="color:#f87171;border-color:rgba(248,113,113,0.45)">Emergency Stop All</button>
+            </div>
+          </div>
+
+          <!-- Settings -> Application (Appearance) -->
+          <div class="panel" data-panel="appearance">
+            <div class="section-head" style="margin-top:4px"><h3>Theme</h3></div>
+            <div class="theme-cards" id="themeCards">
+              <button class="theme-card active" data-theme="dark" type="button">
+                <span class="tc-preview tc-dark"><i></i><i></i></span>
+                <span>Dark</span>
+              </button>
+              <button class="theme-card" data-theme="light" type="button">
+                <span class="tc-preview tc-light"><i></i><i></i></span>
+                <span>Light</span>
+              </button>
+              <button class="theme-card" data-theme="auto" type="button">
+                <span class="tc-preview tc-auto"><i></i><i></i></span>
+                <span>Auto</span>
+              </button>
+            </div>
+
+            <div class="section-head"><h3>Accent Color</h3></div>
+            <div class="accent-row" id="accentRow">
+              <button class="swatch active" data-accent="violet" style="--sw:#8b5cf6" aria-label="Violet"></button>
+              <button class="swatch" data-accent="cyan" style="--sw:#38bdf8" aria-label="Cyan"></button>
+              <button class="swatch" data-accent="emerald" style="--sw:#34d399" aria-label="Emerald"></button>
+              <button class="swatch" data-accent="amber" style="--sw:#facc15" aria-label="Yellow"></button>
+              <button class="swatch" data-accent="orange" style="--sw:#fb923c" aria-label="Orange"></button>
+              <button class="swatch" data-accent="coral" style="--sw:#f87171" aria-label="Coral"></button>
+              <button class="swatch" data-accent="rose" style="--sw:#f472b6" aria-label="Rose"></button>
+            </div>
+
+            <div class="section-head"><h3>Typography</h3></div>
+            <div class="font-slider-card">
+              <span class="fs-small">A</span>
+              <input type="range" id="fontSizeSlider" min="0.88" max="1.16" step="0.04" value="1">
+              <span class="fs-large">A</span>
+            </div>
+
+            <div class="glass-group" style="margin-top:12px">
+              <div class="toggle-row">
+                <div><b>Animations</b><span>Smooth interface transitions</span></div>
+                <button class="switch" id="swAnimations" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Blur Effects</b><span>Layered cosmic glass glow</span></div>
+                <button class="switch" id="swBlur" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Haptic feedback</b><span>Subtle vibration on actions</span></div>
+                <button class="switch" id="swHaptics" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Interface sounds</b><span>Soft sci-fi blips</span></div>
+                <button class="switch" id="swSound" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Settings -> Integrations (Public APIs & MCP) -->
+          <div class="panel" data-panel="integrations">
+            <div class="callout" style="margin-top:0;margin-bottom:10px">
+              Modular public APIs evaluated from <b>public-apis</b> plus Streamable HTTP MCP clients. Keys stay local and are never shown in logs.
+            </div>
+
+            <div class="section-head"><h3>Weather Location</h3><span>Open-Meteo (free non-commercial)</span></div>
+            <label class="row-field">
+              <span>Default city</span>
+              <input id="intWeatherCity" type="text" placeholder="e.g. Mumbai, London" autocomplete="off">
+            </label>
+            <button class="btn ghost wide" id="btnIntLocation" type="button" style="margin-bottom:6px">Use device coarse location (on demand)</button>
+
+            <div class="section-head"><h3>Remote Playwright Browser</h3><span id="remoteBrowserStatus">On-device fallback</span></div>
+            <div class="callout" style="margin-top:0;margin-bottom:8px">Optional HTTPS endpoint for the deployable Playwright service (<code>server/browser-service</code>). Leave blank to use the on-device isolated browser engine.</div>
+            <div class="glass-group" style="padding:10px 12px;margin-bottom:10px">
+              <div class="int-mcp-form">
+                <input id="intRemoteBrowserUrl" type="url" placeholder="https://your-browser-service.example.com" autocomplete="off">
+                <input id="intRemoteBrowserToken" type="password" placeholder="Bearer EVOXA_BROWSER_TOKEN" autocomplete="off">
+                <div class="duo">
+                  <button class="btn small ghost" id="btnTestRemoteBrowser" type="button">Test Health</button>
+                  <button class="btn small solid" id="btnSaveRemoteBrowser" type="button">Save Remote Engine</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="section-head"><h3>Public API Catalogue</h3><span id="intCatCount">0</span></div>
+            <div class="chips int-cats" id="intCatTabs" aria-label="Integration categories"></div>
+            <div class="int-list" id="intCatalogueList"></div>
+
+            <div class="section-head"><h3>HTTP MCP Servers</h3><span id="mcpServerCount">1</span></div>
+            <div class="callout" style="margin-top:0;margin-bottom:8px">Android supports Streamable HTTP MCP endpoints. Desktop-only <code>stdio</code> MCP servers require an HTTP gateway URL.</div>
+            <div class="int-list" id="mcpServerList"></div>
+            <div class="glass-group" style="padding:10px 12px;margin-top:8px">
+              <div class="int-mcp-form">
+                <input id="mcpName" type="text" placeholder="Server name (e.g. Docs MCP)" autocomplete="off">
+                <input id="mcpUrl" type="url" placeholder="https://host/mcp" autocomplete="off">
+                <input id="mcpKey" type="password" placeholder="Optional API key / Bearer token" autocomplete="off">
+                <button class="btn small solid" id="btnAddMcp" type="button">+ Add HTTP MCP Server</button>
+              </div>
+            </div>
+
+            <div class="section-head"><h3>Recent Tool &amp; API Executions</h3><span id="intLogCount">0</span></div>
+            <div class="list" id="intExecLog"></div>
+          </div>
+
+          <!-- Settings -> Integrations (WhatsApp) -->
+          <div class="panel" data-panel="whatsapp">
+            <div class="wa-hero-card" id="waHeroCard">
+              <span class="wa-hero-ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/></svg></span>
+              <div class="wa-hero-txt">
+                <b id="waHeroTitle">Connected</b>
+                <span id="waStatus">checking…</span>
+              </div>
+            </div>
+
+            <div class="toggle-row">
+              <div><b>Send automatically</b><span>Tap Send for you after opening the chat (needs Accessibility).</span></div>
+              <button class="switch" id="swWaAuto" role="switch" aria-checked="true" type="button"><i></i></button>
+            </div>
+            <label class="row-field" style="margin-top:8px"><span>Country code</span><input id="waCountry" type="tel" inputmode="tel" placeholder="+91" autocomplete="off"></label>
+
+            <div class="duo">
+              <button class="btn ghost" id="btnWaContacts" type="button">Allow contacts</button>
+              <button class="btn ghost" id="btnWaA11y" type="button">Auto-send access</button>
+            </div>
+            <button class="btn ghost wide" id="btnWaAlarms" type="button" style="margin-top:8px">Exact alarm access</button>
+            <div class="duo" style="margin-top:8px">
+              <button class="btn ghost" id="btnWaNotify" type="button">Enable alerts</button>
+              <button class="btn ghost" id="btnWaFullScreen" type="button">Lock-screen alerts</button>
+            </div>
+            <div class="duo" style="margin-top:8px">
+              <button class="btn ghost" id="btnWaBattery" type="button">Keep alarms running</button>
+              <button class="btn ghost" id="btnWaOverlay" type="button">Background launch</button>
+            </div>
+
+            <div class="section-head"><h3>Delivery diagnostics</h3><span id="waDiagState">idle</span></div>
+            <div class="callout" id="waDiag">No send attempted yet in this session.</div>
+            <div class="duo" style="margin-top:8px">
+              <button class="btn ghost" id="btnWaDiag" type="button">Check delivery</button>
+              <button class="btn ghost" id="btnWaDiagClear" type="button">Clear log</button>
+            </div>
+
+            <div class="section-head"><h3>Scheduled messages</h3><span id="waSchedCount">0</span></div>
+            <div class="list" id="waSchedList"></div>
+            <button class="btn ghost wide" id="btnWaCancelAll" type="button" style="margin-top:8px">Cancel all scheduled</button>
+            <div class="section-head"><h3>Saved WhatsApp numbers</h3><span id="waAliasCount">0</span></div>
+            <div class="list" id="waAliasList"></div>
+          </div>
+
+          <!-- Settings -> System -->
+          <div class="panel" data-panel="system">
+            <div class="sys-status-banner">
+              <span class="sys-ok-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 13l4 4L19 7"/></svg></span>
+              <span class="sys-st-txt"><b>Device Status</b><span id="sysStatusSub">All systems normal</span></span>
+            </div>
+
+            <div class="duo" style="margin-bottom:10px">
+              <button class="btn ghost" id="btnPermissions" type="button">App permissions</button>
+              <button class="btn ghost" id="btnA11y" type="button">Accessibility helper</button>
+            </div>
+
+            <div class="toggle-row">
+              <div><b>Type commands from anywhere</b><span>Persistent notification reply bar even when Evoxa is closed.</span></div>
+              <button class="switch" id="swCmdBar" role="switch" aria-checked="true" type="button"><i></i></button>
+            </div>
+
+            <div class="section-head"><h3>Device Telemetry</h3><span id="deviceModel">--</span></div>
+            <div class="device-grid" id="deviceGrid"></div>
+          </div>
+
+          <!-- Settings -> Companion -->
+          <div class="panel" data-panel="companion">
+            <div class="glass-group">
+              <div class="toggle-row">
+                <div><b>3D companion</b><span>Show the rigged 3D companion on the Chat stage (applies on next launch)</span></div>
+                <button class="switch" id="swAvatar" role="switch" aria-checked="true" type="button"><i></i></button>
+              </div>
+              <div class="toggle-row">
+                <div><b>Stage layout</b><span>Split view, full-screen chat, or floating Evoxa</span></div>
+                <select id="layoutSel" class="layout-sel" aria-label="Layout">
+                  <option value="split">Split</option>
+                  <option value="full">Fullscreen chat</option>
+                  <option value="float">Floating Evoxa</option>
+                </select>
+              </div>
+            </div>
+            <div class="callout">Drag the background on the Chat stage to orbit around the 3D companion, pinch to zoom, and double-tap to reset the camera.</div>
+          </div>
+
+          <!-- Settings -> About & Support -->
+          <div class="panel" data-panel="about">
+            <div class="about-hero">
+              <div class="about-orb" id="aboutBrandLogo"></div>
+              <div class="about-lockup-wm" id="aboutBrandLockup"></div>
+              <div class="about-ver">Version 10.3.25</div>
+              <div class="about-tag">Smarter. Closer. Always with you.</div>
+            </div>
+
+            <div class="section-head" style="margin-top:4px"><h3>Brand Identity</h3><span>Dark · Light · Monochrome</span></div>
+            <div class="brand-variants-grid" id="brandVariantsGrid"></div>
+
+            <div class="section-head"><h3>Brand Colors</h3></div>
+            <div class="brand-palette-row" id="brandPaletteRow"></div>
+
+            <div class="about-info-card" style="margin-top:14px">
+              <div class="about-row">
+                <span class="ab-row-k">Application</span>
+                <b>EVOXA AI Assistant</b>
+              </div>
+              <div class="about-row">
+                <span class="ab-row-k">Developer</span>
+                <b>Pramod Sah</b>
+              </div>
+              <div class="about-row">
+                <span class="ab-row-k">Website</span>
+                <b>https://evoxa.ai</b>
+              </div>
+              <div class="about-row">
+                <span class="ab-row-k">Support</span>
+                <b>support@evoxa.ai</b>
+              </div>
+            </div>
+
+            <button class="btn solid wide" id="btnCheckUpdates" type="button" style="margin-top:14px">Check for Updates</button>
+            <button class="btn ghost wide" id="btnOnboard" type="button" style="margin-top:8px">Re-run setup</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
-  <footer class="dock-wrap">
-    <div class="chips" id="quickRow">
-      <button class="chip" data-prompt="Give me a concise briefing for today: the date and time, my battery and storage, my connection, and one useful suggestion.">Brief me</button>
-      <button class="chip" data-prompt="What can you do? Be specific about device control and memory.">Capabilities</button>
-      <button class="chip" data-action="camera">What do you see?</button>
-      <button class="chip" data-prompt="Remember that I prefer concise answers and call me by my name.">Remember me</button>
+  <!-- 4. CHAT COMPOSER (Visible ONLY on Chat destination) -->
+  <section class="composer-area dock-wrap" id="dockWrap">
+    <div class="attach-backdrop" id="attachBackdrop" hidden></div>
+    <div class="attach-menu" id="attachMenu" hidden role="menu" aria-label="Attach content">
+      <button class="attach-opt" id="attOptCamera" type="button" role="menuitem">
+        <span class="att-ic att-cam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1.1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .8.4L16.3 6h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.3" r="3.2"/></svg></span>
+        <span class="att-txt"><b>Camera</b><em>Capture a new photo</em></span>
+      </button>
+      <button class="attach-opt" id="attOptPhotos" type="button" role="menuitem">
+        <span class="att-ic att-pho"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="8.8" cy="9.3" r="1.4"/><path d="M20.5 15.5l-4.6-4.4a1.4 1.4 0 0 0-2 0l-6.4 6.4"/></svg></span>
+        <span class="att-txt"><b>Photos</b><em>Select images from device</em></span>
+      </button>
+      <button class="attach-opt" id="attOptFiles" type="button" role="menuitem">
+        <span class="att-ic att-fil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5z"/><path d="M14 3.5V8.5H19"/><path d="M9 13h6M9 16.5h4"/></svg></span>
+        <span class="att-txt"><b>Files</b><em>Attach documents or text</em></span>
+      </button>
     </div>
+    <input id="pickPhotoInput" type="file" accept="image/*" hidden>
+    <input id="pickFileInput" type="file" accept="*/*" hidden>
 
     <div class="attachment" id="attachment" hidden>
       <img id="attachImg" alt="Attached view">
-      <div class="attach-meta"><b>Visual input</b><span id="attachName">camera frame</span></div>
-      <button class="icon-btn small" id="attachRemove" aria-label="Remove image">
+      <div class="attach-file-badge" id="attachFileIcon" hidden aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5z"/><path d="M14 3.5V8.5H19"/></svg>
+      </div>
+      <div class="attach-meta"><b id="attachKind">Visual input</b><span id="attachName">camera frame</span></div>
+      <button class="icon-btn small" id="attachRemove" type="button" aria-label="Remove attachment">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
 
-    <div class="input-bar" id="inputBar">
-      <textarea id="input" rows="1" placeholder="Message Evoxa…" autocomplete="off" spellcheck="true"></textarea>
-      <button class="send-btn" id="btnSend" aria-label="Send">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12h14M13 5.5l6.5 6.5-6.5 6.5"/></svg>
-      </button>
-    </div>
+    <!-- Layer 1: Horizontally scrollable Quick Suggestions -->
+    <div class="chips" id="suggest" aria-label="Quick suggestions"></div>
 
-    <div class="dock" id="dock">
-      <button class="dock-btn" id="btnMode" aria-label="Change mode">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.4"/></svg>
-        <small id="modeLabel">AUTO</small>
-      </button>
-      <button class="dock-btn" id="btnCamera" aria-label="Camera">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1.1-1.6A1 1 0 0 1 9.6 4h4.8a1 1 0 0 1 .8.4L16.3 6h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.3" r="3.4"/></svg>
-      </button>
-      <button class="mic" id="btnMic" aria-label="Talk to Evoxa">
-        <span class="mic-halo"></span>
-        <span class="mic-halo second"></span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/></svg>
-      </button>
-      <button class="dock-btn" id="btnKeyboard" aria-label="Type a message">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 13.5h.01M10 13.5h.01M13 13.5h.01M16 13.5h.01M8 16.5h8"/></svg>
-      </button>
-      <button class="dock-btn" id="btnMemory" aria-label="Memory">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5a3 3 0 0 0-3 3v.2a3.2 3.2 0 0 0-1.1 6.1A3.4 3.4 0 0 0 8 19.5h1M15 4.5a3 3 0 0 1 3 3v.2a3.2 3.2 0 0 1 1.1 6.1A3.4 3.4 0 0 1 16 19.5h-1"/><path d="M9 4.5v15M15 4.5v15M9 9h2M13 9h2M9 14h2M13 14h2"/></svg>
-      </button>
+    <!-- Layer 2: Two-row rounded Chat Composer Card -->
+    <div class="composer-card" id="inputBar">
+      <div class="composer-top">
+        <textarea id="input" rows="1" placeholder="Ask me anything..." autocomplete="off" spellcheck="true"></textarea>
+      </div>
+      <div class="composer-bottom">
+        <div class="composer-left">
+          <button class="composer-plus" id="btnAttach" type="button" aria-label="Add attachment" aria-expanded="false" aria-controls="attachMenu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button class="mode-chip" id="btnMode" type="button" aria-label="Change response mode"><span class="mode-dot" aria-hidden="true"></span><span id="modeLabel">AUTO</span></button>
+        </div>
+        <div class="composer-right">
+          <button class="composer-voice" id="btnVoice" type="button" aria-label="Voice controls" aria-expanded="false" aria-controls="voicePanel" title="Voice controls">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4.5v15M16 7v10M20 10v4"/></svg>
+            <span id="btnVoiceLabel">Voice</span>
+          </button>
+          <button class="send-btn is-empty" id="btnSend" type="button" data-mode="send" aria-label="Send message" aria-disabled="true">
+            <span class="send-ic send-ic-send" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6.5 10.5L12 5l5.5 5.5"/></svg>
+            </span>
+            <span class="send-ic send-ic-stop" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><rect x="7.2" y="7.2" width="9.6" height="9.6" rx="2.2"/></svg>
+            </span>
+          </button>
+        </div>
+      </div>
     </div>
-    <button class="stop-btn" id="btnStop" aria-label="Stop thinking, answering and listening" title="Stop thinking, answering and listening" hidden>
-      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
-      <small>STOP</small>
+  </section>
+
+  <!-- 5. BOTTOM NAVIGATION: Exactly FIVE Main Destinations (Chat, AI, Web, Activity, Settings) -->
+  <nav class="bottom-nav" id="dock" aria-label="Primary navigation">
+    <button class="nav-btn active" id="btnNavChat" data-dest="chat" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.3A8 8 0 1 1 20 12z"/></svg>
+      <small>Chat</small>
     </button>
-    <div class="dock-hint" id="dockHint">Tap mic: keep talking · STOP cancels the reply</div>
-  </footer>
+    <button class="nav-btn" id="btnNavModels" data-dest="models" type="button" aria-label="AI &amp; Models">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>
+      <small>AI</small>
+    </button>
+    <button class="nav-btn" id="btnNavWeb" data-dest="web" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/></svg>
+      <small>Web</small>
+    </button>
+    <button class="nav-btn" id="btnNavActivity" data-dest="activity" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+      <small>Activity</small>
+    </button>
+    <button class="nav-btn" id="btnNavSettings" data-dest="settings" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.64a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.36 9c.14.37.4.69.74.91.3.2.66.31 1.02.31H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.78z"/></svg>
+      <small>Settings</small>
+    </button>
+  </nav>
+
+  <div class="sel-bar" id="selBar" hidden>
+    <span class="sel-count" id="selCount">Tap messages to select</span>
+    <button class="btn small ghost" id="selCopy" type="button">Copy</button>
+    <button class="btn small ghost" id="selDelete" type="button">Delete</button>
+    <button class="btn small ghost" id="selCancel" type="button">Cancel</button>
+  </div>
 </div>
 
-<!-- camera -->
+<!-- Camera Overlay -->
 <div class="camera" id="camera" hidden>
   <video id="camVideo" autoplay playsinline muted></video>
   <div class="cam-top">
-    <button class="icon-btn glass" id="camClose" aria-label="Close camera">
+    <button class="icon-btn glass" id="camClose" type="button" aria-label="Close camera">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
     <span class="cam-title">VISUAL INPUT</span>
-    <button class="icon-btn glass" id="camTorch" aria-label="Toggle torch">
+    <button class="icon-btn glass" id="camTorch" type="button" aria-label="Toggle torch">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6l1 6H8z"/><path d="M8 8h8v3a4 4 0 0 1-4 4 4 4 0 0 1-4-4zM12 15v7"/></svg>
     </button>
   </div>
   <div class="cam-reticle"><span></span><span></span><span></span><span></span></div>
   <div class="cam-bottom">
-    <button class="icon-btn glass" id="camFlip" aria-label="Switch camera">
+    <button class="icon-btn glass" id="camFlip" type="button" aria-label="Switch camera">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3M4 13a8 8 0 0 0 14.9 3"/><path d="M5 4v4h4M19 20v-4h-4"/></svg>
     </button>
-    <button class="shutter" id="camShoot" aria-label="Capture"></button>
+    <button class="shutter" id="camShoot" type="button" aria-label="Capture"></button>
     <span class="cam-side"></span>
   </div>
   <div class="cam-hint" id="camHint">Frame it. I'll take a look.</div>
 </div>
 
-<!-- settings -->
-<div class="backdrop" id="backdrop" hidden></div>
-<section class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-  <div class="sheet-grip"></div>
-  <header class="sheet-head">
-    <div>
-      <div class="sheet-kicker">CONFIGURATION</div>
-      <h2 id="sheetTitle">Evoxa Control</h2>
-    </div>
-    <button class="icon-btn glass" id="sheetClose" aria-label="Close settings">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
-    </button>
-  </header>
-  <nav class="tabs" id="tabs">
-    <button class="tab-btn active" data-tab="brain">Brain</button>
-    <button class="tab-btn" data-tab="voice">Voice</button>
-    <button class="tab-btn" data-tab="memory">Memory</button>
-    <button class="tab-btn" data-tab="system">System</button>
-  </nav>
-  <div class="sheet-body" id="sheetBody">
-
-    <div class="panel active" data-panel="brain">
-      <div class="panel-intro">
-        <h3>Free intelligence</h3>
-        <p>Evoxa works immediately with its built-in brain — no key needed. Add one or more free keys for faster replies and vision; it routes automatically and falls back when a provider is busy.</p>
-      </div>
-      <label class="row-field">
-        <span>Routing</span>
-        <select id="routing"><option value="auto">Auto · smart fallback</option></select>
-      </label>
-      <div id="providerList" class="providers"></div>
-      <div class="duo">
-        <label class="row-field"><span>Creativity</span><input type="range" id="temperature" min="0" max="1.2" step="0.05"><b id="tempVal">0.75</b></label>
-        <label class="row-field"><span>Max reply</span><input type="range" id="maxTokens" min="256" max="4096" step="128"><b id="tokensVal">1600</b></label>
-      </div>
-      <div class="callout">
-        <b>100% free, no subscription.</b> The built-in brain is keyless and rate-limited (about one reply every 45 seconds). Gemini, Groq, Cerebras, OpenRouter and Mistral have free tiers for instant, unrestricted replies. Keys stay on this device.
-      </div>
-    </div>
-
-    <div class="panel" data-panel="voice">
-      <div class="toggle-row">
-        <div><b>Speak replies</b><span>Evoxa talks back using the on-device voice engine</span></div>
-        <button class="switch" id="swSpeak" role="switch" aria-checked="true"><i></i></button>
-      </div>
-      <div class="toggle-row">
-        <div><b>Wake word</b><span>Say “Evoxa” while the app is open to summon it hands-free</span></div>
-        <button class="switch" id="swWake" role="switch" aria-checked="false"><i></i></button>
-      </div>
-      <div class="toggle-row">
-        <div><b>Hands-free follow-up</b><span>After a spoken answer, listen again automatically so you can keep talking</span></div>
-        <button class="switch" id="swVoiceLoop" role="switch" aria-checked="false"><i></i></button>
-      </div>
-      <div class="toggle-row">
-        <div><b>Interrupt by speaking</b><span>Talk over Evoxa's answer and it stops talking to hear you</span></div>
-        <button class="switch" id="swBargeIn" role="switch" aria-checked="true"><i></i></button>
-      </div>
-      <div class="toggle-row">
-        <div><b>Phone voice input</b><span>Use the phone's own voice screen. Turn on if Evoxa says it cannot hear you</span></div>
-        <button class="switch" id="swSystemStt" role="switch" aria-checked="false"><i></i></button>
-      </div>
-      <label class="row-field"><span>Voice</span><select id="voiceSelect"><option value="">System default</option></select></label>
-      <label class="row-field"><span>Rate</span><input type="range" id="voiceRate" min="0.6" max="1.5" step="0.02"><b id="rateVal">0.98</b></label>
-      <label class="row-field"><span>Pitch</span><input type="range" id="voicePitch" min="0.6" max="1.4" step="0.02"><b id="pitchVal">0.95</b></label>
-      <div class="callout" id="voiceStatus">Checking microphone and voice engine…</div>
-      <button class="btn ghost" id="btnTestVoice">Test voice</button>
-      <button class="btn ghost" id="btnTestMic">Test microphone</button>
-      <button class="btn ghost" id="btnVoiceLog">Copy voice log</button>
-      <div class="callout">Speech recognition uses your phone's engine. If it returns no words, Evoxa automatically switches to the phone's own voice screen (you can also turn that on above). Wake word uses the background service. Tap the mic once for continuous hands-free listening — it keeps listening after every answer until you tap the mic again or press STOP. While Evoxa answers you can talk over it, tap the mic, or press STOP to interrupt. Listening continues when the app is in the background, with a notification to stop it.</div>
-    </div>
-
-    <div class="panel" data-panel="memory">
-      <label class="row-field"><span>Your name</span><input id="userName" type="text" placeholder="What should I call you?" autocomplete="off"></label>
-      <div class="section-head"><h3>Long-term facts</h3><span id="factCount">0</span></div>
-      <div class="list" id="factList"></div>
-      <form class="inline-add" id="factForm">
-        <input id="factInput" type="text" placeholder="Add a fact about you…" autocomplete="off">
-        <button class="btn small solid" type="submit">Add</button>
-      </form>
-      <div class="section-head"><h3>Notes</h3><span id="noteCount">0</span></div>
-      <div class="list" id="noteList"></div>
-      <div class="section-head"><h3>Tasks</h3><span id="taskCount">0</span></div>
-      <div class="list" id="taskList"></div>
-      <div class="duo">
-        <button class="btn ghost" id="btnExport">Copy backup</button>
-        <button class="btn ghost" id="btnImport">Restore from clipboard</button>
-      </div>
-      <button class="btn danger" id="btnClearHistory">Clear conversation</button>
-      <div class="callout">Memory lives on this device in local storage. Nothing is uploaded anywhere except the messages you send to your chosen AI provider.</div>
-    </div>
-
-    <div class="panel" data-panel="system">
-      <div class="section-head"><h3>Interface</h3></div>
-      <div class="accent-row" id="accentRow">
-        <button class="swatch" data-accent="cyan" style="--sw:#22d3ee" aria-label="Cyan"></button>
-        <button class="swatch" data-accent="violet" style="--sw:#a78bfa" aria-label="Violet"></button>
-        <button class="swatch" data-accent="emerald" style="--sw:#34d399" aria-label="Emerald"></button>
-        <button class="swatch" data-accent="amber" style="--sw:#fbbf24" aria-label="Amber"></button>
-        <button class="swatch" data-accent="rose" style="--sw:#fb7185" aria-label="Rose"></button>
-      </div>
-      <div class="toggle-row">
-        <div><b>Haptic feedback</b><span>Subtle vibration on actions</span></div>
-        <button class="switch" id="swHaptics" role="switch" aria-checked="true"><i></i></button>
-      </div>
-      <div class="toggle-row">
-        <div><b>Interface sounds</b><span>Soft sci-fi blips</span></div>
-        <button class="switch" id="swSound" role="switch" aria-checked="true"><i></i></button>
-      </div>
-      <div class="toggle-row">
-        <div><b>3D companion</b><span>Holographic girl on the stage. Off uses the classic orb; applies on next launch.</span></div>
-        <button class="switch" id="swAvatar" role="switch" aria-checked="true"><i></i></button>
-      </div>
-      <div class="toggle-row">
-        <div><b>Type commands from anywhere</b><span>Keeps a notification with a reply field, even when Evoxa is closed.</span></div>
-        <button class="switch" id="swCmdBar" role="switch" aria-checked="true"><i></i></button>
-      </div>
-      <div class="section-head"><h3>Device</h3><span id="deviceModel">--</span></div>
-      <div class="device-grid" id="deviceGrid"></div>
-      <button class="btn ghost" id="btnPermissions">Open app permissions</button>
-      <button class="btn ghost" id="btnA11y">Accessibility helper (apps + WhatsApp)</button>
-      <div class="callout">Optional: enable Evoxa in Accessibility to auto-tap YouTube's “Skip ad” button, the Send button in a WhatsApp chat Evoxa opened, and menu items for deep actions such as Chrome incognito. It only acts when Evoxa asked it to.</div>
-
-      <div class="section-head"><h3>WhatsApp</h3><span id="waStatus">checking…</span></div>
-      <div class="toggle-row">
-        <div><b>Send automatically</b><span>Tap Send for you after opening the chat. Needs Accessibility enabled below.</span></div>
-        <button class="switch" id="swWaAuto" role="switch" aria-checked="true"><i></i></button>
-      </div>
-      <label class="row-field"><span>Country code</span><input id="waCountry" type="tel" inputmode="tel" placeholder="+91" autocomplete="off"></label>
-      <div class="duo">
-        <button class="btn ghost" id="btnWaContacts">Allow contacts</button>
-        <button class="btn ghost" id="btnWaA11y">Auto-send access</button>
-      </div>
-      <button class="btn ghost" id="btnWaAlarms">Exact alarm access</button>
-      <div class="duo">
-        <button class="btn ghost" id="btnWaNotify">Enable alerts</button>
-        <button class="btn ghost" id="btnWaFullScreen">Lock-screen alerts</button>
-      </div>
-      <button class="btn ghost" id="btnWaBattery">Keep alarms running</button>
-      <button class="btn ghost" id="btnWaOverlay">Allow background launch</button>
-      <div class="section-head"><h3>Delivery diagnostics</h3><span id="waDiagState">idle</span></div>
-      <div class="callout" id="waDiag">No send attempted yet in this session.</div>
-      <div class="duo">
-        <button class="btn ghost" id="btnWaDiag">Check delivery</button>
-        <button class="btn ghost" id="btnWaDiagClear">Clear log</button>
-      </div>
-      <div class="section-head"><h3>Scheduled messages</h3><span id="waSchedCount">0</span></div>
-      <div class="list" id="waSchedList"></div>
-      <button class="btn ghost" id="btnWaCancelAll">Cancel all scheduled</button>
-      <div class="section-head"><h3>Saved WhatsApp numbers</h3><span id="waAliasCount">0</span></div>
-      <div class="list" id="waAliasList"></div>
-      <div class="callout">Try: “Send Hii message to Maa on WhatsApp”, “WhatsApp Papa at 8 pm saying I'll call later”, or “Open WhatsApp and send Hii message to Maa”. Contacts are read on this phone only and are never uploaded.<br><br>Scheduled messages fire even when Evoxa is closed, survive a reboot, and work offline — WhatsApp queues the message until you are back online. On a locked phone, the message opens as soon as you unlock. Without Accessibility, the chat opens with the text ready so you tap Send.<br><br>Deep actions: “Open Chrome in incognito”, “Search best phones on Google”, “Set an alarm for 7:30 am”, “Set a timer for 10 minutes”.</div>
-
-      <div class="section-head"><h3>About</h3></div>
-      <div class="about">
-        <div class="about-mark">E</div>
-        <div><b>Evoxa 3.0</b><p>A fully free, JARVIS-class assistant. Native Android shell, on-device speech, WhatsApp actions, deep app control and a built-in free brain — no key required. No subscription. No tracking.</p></div>
-      </div>
-      <button class="btn ghost" id="btnOnboard">Re-run setup</button>
-    </div>
-  </div>
-</section>
-
-<!-- onboarding -->
+<!-- Onboarding -->
 <div class="onboard" id="onboard" hidden>
   <div class="onboard-card">
     <div class="onboard-top">
-      <span class="onboard-mark"><i></i></span>
-      <div class="onboard-kicker">FIRST BOOT</div>
+      <span class="onboard-mark" id="onbBrandLogo"></span>
+      <div class="onboard-kicker">Welcome</div>
       <h1>Meet Evoxa.</h1>
       <p>A personal intelligence that runs your phone, remembers you, and thinks with free AI models. No subscription, ever.</p>
     </div>
@@ -358,8 +1479,8 @@
       </label>
       <div class="onb-note" id="onbNote">Free tiers are generous. You can add more keys later in settings.</div>
     </div>
-    <button class="btn solid wide" id="onbStart">Enter Evoxa</button>
-    <button class="btn text" id="onbSkip">Skip — use built-in brain</button>
+    <button class="btn solid wide" id="onbStart" type="button">Enter Evoxa</button>
+    <button class="btn text" id="onbSkip" type="button">Skip — use built-in brain</button>
     <div class="onb-legal">Voice, camera and notifications are processed on-device. Messages go to the brain you pick — the built-in free brain sends them to Pollinations.</div>
   </div>
 </div>
@@ -368,12 +1489,22 @@
 <div class="modal" id="modal" hidden><div class="modal-card" id="modalCard"></div></div>
 
 <script src="js/bridge.js"></script>
+<script src="js/hearing.js"></script>
+<script src="js/conversation_controller.js"></script>
 <script src="js/markdown.js"></script>
+<script src="js/previews.js"></script>
 <script src="js/emotion.js"></script>
 <script src="vrm_viewer/three-vrm.min.js"></script>
 <script src="vrm_viewer/evoxa-vrm.js"></script>
 <script src="js/orb.js"></script>
+<script src="js/brand.js"></script>
+<script src="js/temporal.js"></script>
+<script src="js/agent_brains.js"></script>
 <script src="js/ai.js"></script>
+<script src="js/mcp_client.js"></script>
+<script src="js/tools_engine.js"></script>
+<script src="js/jarvis.js"></script>
+<script src="js/computer_use.js"></script>
 <script src="js/whatsapp.js"></script>
 <script src="js/app.js"></script>
 </body>

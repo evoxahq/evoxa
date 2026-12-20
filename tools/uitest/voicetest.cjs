@@ -100,13 +100,13 @@ server.listen(0, '127.0.0.1', async () => {
   };
 
   // 1) Tap the mic.
-  w.document.getElementById('btnMic').click();
+  w.document.getElementById('btnVoice').click();
   await wait(120);
   const afterTap = {
     listenCalls: calls.listen,
     state: w.document.getElementById('stateText').textContent,
     live: w.document.getElementById('liveText').textContent,
-    micListening: w.document.getElementById('btnMic').classList.contains('listening')
+    micListening: w.document.getElementById('btnVoice').classList.contains('listening')
   };
 
   // 2) Live partial transcript should be shown.
@@ -123,18 +123,18 @@ server.listen(0, '127.0.0.1', async () => {
   const followUpAt = calls.listen;
 
   // 5) Tap again stops continuous listening.
-  w.document.getElementById('btnMic').click();
+  w.document.getElementById('btnVoice').click();
   await wait(80);
   const afterStop = {
     stopCalls: calls.stop,
     state: w.document.getElementById('stateText').textContent,
-    micListening: w.document.getElementById('btnMic').classList.contains('listening')
+    micListening: w.document.getElementById('btnVoice').classList.contains('listening')
   };
 
   // 6) Tap once more restarts it.
-  w.document.getElementById('btnMic').click();
+  w.document.getElementById('btnVoice').click();
   await wait(80);
-  const afterRestart = { listenCalls: calls.listen, micListening: w.document.getElementById('btnMic').classList.contains('listening') };
+  const afterRestart = { listenCalls: calls.listen, micListening: w.document.getElementById('btnVoice').classList.contains('listening') };
 
   // 7) Phone-voice-input fallback: toggle, log copy, and a full turn.
   w.document.getElementById('swSystemStt').click();
@@ -150,40 +150,40 @@ server.listen(0, '127.0.0.1', async () => {
   const bot = w.document.querySelector('.msg.bot .bubble');
 
   // 8) Tapping while a continuous turn is active stops it.
-  w.document.getElementById('btnMic').click();
+  w.document.getElementById('btnVoice').click();
   await wait(80);
   const finalStop = {
     stopCalls: calls.stop,
     state: w.document.getElementById('stateText').textContent,
-    micListening: w.document.getElementById('btnMic').classList.contains('listening')
+    micListening: w.document.getElementById('btnVoice').classList.contains('listening')
   };
 
   // 9) Barge-in: a mic tap while Evoxa is speaking interrupts the answer and
   //    reopens the microphone without ending the session.
-  w.document.getElementById('btnMic').click();
+  w.document.getElementById('btnVoice').click();
   await wait(80);
   w.EvoxaNativeEvent('tts', JSON.stringify({ state: 'queued', chars: 20 }));
   w.EvoxaNativeEvent('tts', JSON.stringify({ state: 'start' }));
   await wait(40);
-  const stopShown = !w.document.getElementById('btnStop').hidden;
+  const stopShown = w.document.getElementById('btnSend').classList.contains('is-stop') && !w.document.getElementById('btnStop');
   const beforeBarge = { listen: calls.listen, stop: calls.stop };
-  w.document.getElementById('btnMic').click();
+  w.document.getElementById('btnVoice').click();
   await wait(80);
   const barge = {
     listenDelta: calls.listen - beforeBarge.listen,
     stopDelta: calls.stop - beforeBarge.stop,
-    listening: w.document.getElementById('btnMic').classList.contains('listening'),
-    speaking: w.document.getElementById('btnMic').classList.contains('speaking'),
+    listening: w.document.getElementById('btnVoice').classList.contains('listening'),
+    speaking: w.document.getElementById('btnVoice').classList.contains('speaking'),
     state: w.document.getElementById('stateText').textContent
   };
 
-  // 10) The STOP button ends everything and hides itself.
-  w.document.getElementById('btnStop').click();
+  // 10) Tapping the active mic button ends continuous listening and restores standby.
+  w.document.getElementById('btnVoice').click();
   await wait(80);
   const stopped = {
     stopDelta: calls.stop - beforeBarge.stop,
-    listening: w.document.getElementById('btnMic').classList.contains('listening'),
-    stopHidden: w.document.getElementById('btnStop').hidden,
+    listening: w.document.getElementById('btnVoice').classList.contains('listening'),
+    stopHidden: !w.document.getElementById('btnSend').classList.contains('is-stop'),
     state: w.document.getElementById('stateText').textContent
   };
 

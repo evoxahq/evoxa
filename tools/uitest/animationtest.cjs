@@ -1,8 +1,9 @@
-/* Local physical-action test.
+/* No-actions test (4.4).
  *
- * Verifies the deterministic companion commands (dance, sleep, kiss…) work
- * without a cloud round trip, appear as clean spoken text, and never leak an
- * action tag into the transcript.
+ * All performed actions were removed: deterministic phrase→performance
+ * mapping is gone, so "dance"/"sleep"/"kiss" must NOT produce the old canned
+ * performance replies ("Dancing for you", "rest my eyes", "just for you").
+ * Replies still arrive as clean spoken text with no leaked tags.
  */
 const http = require('http'), fs = require('fs'), path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
@@ -74,17 +75,12 @@ server.listen(0, '127.0.0.1', async () => {
   results.wave = await send('wave');
   results.stop = await send('stop dancing');
 
-  const expect = {
-    dance: /dancing/i,
-    sleep: /sleep|rest/i,
-    kiss: /kiss/i,
-    wave: /hi|hello|hey/i,
-    stop: /okay/i
-  };
+  const forbiddenClaims = /dancing for you|rest my eyes|just for you|here is a kiss|i (will|am) (dancing|sleeping|resting)/i;
   const bad = [];
-  for (const k of Object.keys(expect)) {
-    if (!expect[k].test(results[k])) bad.push(k + ': ' + JSON.stringify(results[k]));
-    if (/\[|ACTION|<\/?tool/i.test(results[k])) bad.push(k + ' leaked a tag: ' + JSON.stringify(results[k]));
+  for (const k of Object.keys(results)) {
+    if (!results[k] || !results[k].trim()) bad.push(k + ': empty reply');
+    if (forbiddenClaims.test(results[k])) bad.push(k + ' still claims a removed performance: ' + JSON.stringify(results[k]));
+    if (/\[ACTION|<\/?tool/i.test(results[k])) bad.push(k + ' leaked a tag: ' + JSON.stringify(results[k]));
   }
 
   const ok = !errors.length && !bad.length;

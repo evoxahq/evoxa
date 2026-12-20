@@ -24,9 +24,9 @@
     s = s.replace(/(^|[\s(])_([^_\n]+)_/g, '$1<em>$2</em>');
     s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
     s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
-      '<a href="$2" target="_blank" rel="noopener">$1</a>');
+      '<a class="msg-link" data-url="$2" href="$2" target="_blank" rel="noopener">$1</a>');
     s = s.replace(/(^|[\s>])(https?:\/\/[^\s<)]+)/g,
-      '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+      '$1<a class="msg-link" data-url="$2" href="$2" target="_blank" rel="noopener">$2</a>');
     s = s.replace(/\u0000C(\d+)\u0000/g, function (_, i) {
       return '<code>' + esc(codes[+i]) + '</code>';
     });

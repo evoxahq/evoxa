@@ -422,6 +422,11 @@
     var raw = String(text || '').trim();
     if (!raw) return null;
     if (!isWhatsApp(raw)) return null;
+    // Never hijack in-app UI navigation, search-bar taps, or Computer Use workflows as a recipient name!
+    if (/\b(?:computer\s+use|search\s*(?:bar|icon|box|field)|(?:tap|click|press|focus)\s+(?:on\s+)?(?:the\s+)?|scroll\s+(?:up|down))\b/i.test(raw)
+        || (/^(?:open\s+(?:whats\s?app|wa)\s+(?:and|then)\s+)?(?:search|find|look\s+up)\s+(?:for\s+)?/i.test(raw) && !/\b(?:send|bhej|schedule)\b/i.test(raw))) {
+      return null;
+    }
 
     var t = stripCommand(raw);
 
@@ -693,7 +698,7 @@
         '**. It will fire even if Evoxa is closed.\n\n“' + (parsed.message || '') + '”' + extra;
     }
     if (res.mode === 'auto') {
-      return 'Sending **' + (parsed.message || '') + '** to **' + name + '** on WhatsApp.';
+      return 'Prepared **' + (parsed.message || '') + '** for **' + name + '** on WhatsApp (attempting verified auto-send…).';
     }
     return 'Opened WhatsApp with your message to **' + name + '**:\n\n“' + (parsed.message || '') +
       '”\n\nPress **Send**. To let me send it automatically, enable Evoxa in Accessibility (Settings → System → WhatsApp).';
@@ -1050,12 +1055,12 @@
     return {
       ok: true, scheduled: !!res.scheduled, at: res.at, when: when ? when.label : '',
       name: res.name, number: res.number, mode: res.mode || (res.scheduled ? 'scheduled' : 'chat'),
-      title: res.scheduled ? 'WhatsApp message scheduled' : (res.mode === 'auto' ? 'WhatsApp message sent' : 'WhatsApp chat opened'),
+      title: res.scheduled ? 'WhatsApp message scheduled' : (res.mode === 'auto' ? 'WhatsApp send attempted' : 'WhatsApp chat opened'),
       summary: res.scheduled
         ? 'Scheduled a WhatsApp message to ' + res.name + ' for ' + (when ? when.label : 'later') + '.'
         : (res.mode === 'auto'
-          ? 'Sent the WhatsApp message to ' + res.name + '.'
-          : 'Opened WhatsApp with a ready-to-send message for ' + res.name + '.')
+          ? 'Opened WhatsApp for ' + res.name + ' and queued Accessibility Send (awaiting composer-clear verification).'
+          : 'Opened WhatsApp with a ready-to-send message for ' + res.name + ' — tap Send in WhatsApp.')
     };
   }
 

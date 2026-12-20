@@ -34,6 +34,16 @@
       vision: false,
       speed: 1
     },
+    xai: {
+      label: 'xAI Grok',
+      short: 'Grok',
+      keyUrl: 'https://console.x.ai',
+      note: 'xAI key · paid credits (try free promo credits)',
+      defaultModel: 'grok-4.20-0309-non-reasoning',
+      models: ['grok-4.20-0309-non-reasoning', 'grok-4.3', 'grok-4.7', 'grok-4.1-fast-non-reasoning'],
+      vision: true,
+      speed: 0.8
+    },
     cerebras: {
       label: 'Cerebras',
       short: 'Cerebras',
@@ -90,14 +100,51 @@
     'media {"action":"play|pause|next|prev"} — media control',
     'notify {"title":"…","body":"…"} — post a notification',
     'device_info {} — battery, storage, RAM, network, volume',
-    'web_search {"query":"…"} — live web/news/weather search',
+    'web_search {"query":"…"} — live web research with sources',
+    'weather_get {"location":"city"} — live weather & forecast via Open-Meteo',
+    'news_latest {"query":"topic","category":"tech|world|business|science"} — live news headlines with publisher links',
+    'web_research {"query":"…"} — research passages with URLs & citations',
+    'books_search {"query":"book or author"} — search Open Library & Gutendex books',
+    'dictionary_lookup {"word":"…"} — word definition & phonetics',
+    'translate_text {"text":"…","to":"spanish"} — quick translation',
+    'mcp_call {"tool":"discover_capabilities","arguments":{"need":"…"}} — call HTTP MCP server tools',
     'remember {"fact":"…"} — store a long-term fact about the user',
     'forget {"fact":"…"} — remove a stored fact',
     'note {"text":"…"} — add a note',
     'task {"text":"…"} — add a to-do',
     'copy {"text":"…"} — copy to clipboard',
     'share {"text":"…"} — share text via Android share sheet',
-    'vibrate {"ms":30} — haptic pulse'
+    'vibrate {"ms":30} — haptic pulse',
+    'app_list {"filter":"optional text","limit":100} — list installed launchable apps (names + packages)',
+    'app_info {"q":"app name"} — open the system App info page for an app (force-stop/cache live there)',
+    'nav {"action":"home|back|recents|notifications"} — phone navigation via Accessibility (reports permission_required when Accessibility is off)',
+    'browser_open {"url":"example.com"} — open a WEB PAGE in the browser. ONLY when the user explicitly asks to open/browse a site. NEVER use this for image/GIF/video links the user shares to show you — use look_at_image for those instead.',
+    'look_at_image {"url":"https://…"} — fetch an image/GIF/video LINK the user shared and attach it so you can actually SEE it (whole GIF for vision models that support it); then describe/reply about what it shows. Use this whenever the user sends/posts a media link for you to look at.',
+    'browser_search {"query":"…","engine":"google|youtube|duckduckgo|wikipedia|bing"} — open a web search in the browser',
+    'browser_tab {"url":"…"} — open a page in a Custom-Tab-capable browser tab',
+    'volume_status {} — media/ring/alarm/notification/call volumes as % and steps',
+    'volume_set {"stream":"media|ring|alarm|notification|call","percent":70,"showUi":true} — set a stream volume 0-100',
+    'volume_adjust {"stream":"media|ring|alarm|notification|call","direction":"up|down|mute|unmute"} — step or (un)mute a stream; for unmute you may omit stream to undo the last mute, whatever stream it was',
+    'brightness_get {} — current brightness % and whether auto-brightness is on',
+    'brightness_set {"percent":30} — set brightness 0-100 (needs Modify-system-settings permission; result explains how to grant it)',
+    'brightness_auto {"on":false} — toggle auto-brightness (same permission as brightness_set)',
+    'brightness_adjust {"direction":"up|down"} — brightness ±10%',
+    'power_status {} — battery %, charging/source, health, temperature, battery saver state',
+    'lock_screen {} — lock the phone immediately (needs Accessibility)',
+    'power_dialog {} — open the system power menu (needs Accessibility)',
+    'battery_saver_settings {} — open system battery settings',
+    'storage_summary {} — total/used/available storage in GB',
+    'files_search {"query":"invoice","category":"document|image|video|audio|pdf|apk|download","limit":15} — search files by name/category via MediaStore; results carry content URIs',
+    'files_recent {"limit":10} — most recently modified files',
+    'file_open {"uri":"content://…"} — open a file from a search result',
+    'screenshot {"analyze":true} — take a screenshot, save to Pictures/Evoxa; with analyze:true a downscaled preview is attached so you can see and describe the screen',
+    'clipboard_read {} — read the current clipboard text (foreground only on Android 10+)',
+    'clipboard_clear {} — clear the clipboard',
+    'capabilities_status {} — which of the above are READY vs NEEDS_PERMISSION right now',
+    'cu_inspect {"includeScreenshot":true} — inspect active foreground Android app UI hierarchy (#N elements, package, focused field)',
+    'cu_find {"target":"Search bar","editable":true} — find semantic UI element inside the active app',
+    'cu_execute {"command":"launch_app|click_element|focus_element|enter_text|submit_search|scroll|go_back","target":"...","text":"...","elementId":1} — execute verified Android UI action via Computer Use engine (respects safety gate & confirmation tokens)',
+    'cu_stop {"reason":"user stop"} — immediately halt all computer-use gestures, annotations & screen capture'
   ].join('\n');
 
   function q(s) { return JSON.stringify(String(s == null ? '' : s)); }
@@ -124,30 +171,235 @@
     return 'Request failed (' + status + ')' + (message ? ': ' + message.slice(0,200) : '');
   }
 
-  function supportsImage(provider, model) {
+  var providerHealth = {};
+
+  function getHealth(id) {
+    return providerHealth[id] || (providerHealth[id] = {
+      calls: 0, errors: 0, latencyMs: 0, lastOkAt: 0, cooldownUntil: 0, lastStatus: 0, lastError: '', tokensApprox: 0
+    });
+  }
+
+  function noteProviderResult(id, ok, status, retryAfter, errMsg, latencyMs, textOut) {
+    var h = getHealth(id);
+    h.calls++;
+    h.lastStatus = status || 0;
+    h.latencyMs = latencyMs || 0;
+    if (ok) {
+      h.lastOkAt = Date.now();
+      h.lastError = '';
+      h.cooldownUntil = 0;
+      h.tokensApprox += Math.ceil(String(textOut || '').length / 4);
+    } else {
+      h.errors++;
+      h.lastError = String(errMsg || '').slice(0, 180);
+      if (status === 429 || status === 402 || /rate limit|quota/i.test(h.lastError)) {
+        var sec = parseInt(retryAfter, 10);
+        if (!sec || sec < 1) sec = 45;
+        h.cooldownUntil = Date.now() + Math.min(sec, 600) * 1000;
+      }
+    }
+  }
+
+  function supportsImage(provider, model, visionFlag) {
+    if (provider && provider.indexOf('custom') === 0) return !!visionFlag;
     if (provider === 'gemini') return true;
     if (provider === 'groq') return /scout|maverick|vision/i.test(model);
     if (provider === 'openrouter') return /gemini|vision|vl|llama-4|pixtral/i.test(model);
+    if (provider === 'xai') return /grok-4|vision/i.test(model);
     return false;
   }
 
-  function providerChain(settings, needsVision) {
+  function normalizeBaseUrl(u) {
+    var s = String(u || '').trim().replace(/\/+$/, '');
+    s = s.replace(/\/chat\/completions$/, '');
+    return /^https?:\/\//i.test(s) ? s : '';
+  }
+
+  function customEntries(settings) {
+    var list = (settings && Array.isArray(settings.customProviders)) ? settings.customProviders : [];
+    var out = [];
+    list.slice(0, 5).forEach(function (e, i) {
+      if (!e) return;
+      var baseUrl = normalizeBaseUrl(e.baseUrl);
+      var model = String(e.model || '').trim();
+      if (!baseUrl || !model) return;
+      out.push({
+        id: 'custom' + i,
+        label: String(e.label || '').trim() || ('Custom ' + (i + 1)),
+        baseUrl: baseUrl,
+        key: String(e.key || '').trim(),
+        model: model,
+        vision: !!e.vision
+      });
+    });
+    return out;
+  }
+
+  // Registers user custom endpoints into PROVIDERS so routing/UI labels work.
+  function registerCustom(settings) {
+    Object.keys(PROVIDERS).forEach(function (id) {
+      if (id.indexOf('custom') === 0) delete PROVIDERS[id];
+    });
+    customEntries(settings).forEach(function (e) {
+      PROVIDERS[e.id] = {
+        label: e.label,
+        short: e.label,
+        keyUrl: '',
+        note: 'Custom endpoint · ' + e.baseUrl,
+        defaultModel: e.model,
+        models: [e.model],
+        vision: e.vision,
+        speed: 0.7,
+        custom: true,
+        baseUrl: e.baseUrl
+      };
+    });
+  }
+
+  function localSnapshot() {
+    try {
+      var B = window.EvoxaBridge;
+      if (B && B.llm && typeof B.llm.catalog === 'function') return B.llm.catalog() || {};
+    } catch (_) {}
+    return {};
+  }
+
+  function readyLocalModels() {
+    var snap = localSnapshot();
+    var list = Array.isArray(snap.models) ? snap.models : [];
+    return list.filter(function (m) { return m && m.installed && m.state === 'ready'; });
+  }
+
+  function resolveLocalConfig(settings, explicitModelId) {
+    var snap = localSnapshot();
+    var ready = readyLocalModels();
+    if (!snap.nativeAvailable || !ready.length) return null;
+    var wanted = explicitModelId || (settings && settings.preferredLocalModel) || snap.activeModelId || ready[0].id;
+    var match = ready.filter(function (m) { return m.id === wanted; })[0] || ready[0];
+    return {
+      id: 'local',
+      model: match.id,
+      modelName: match.name,
+      keyless: true,
+      local: true,
+      supportsTools: !!match.supportsTools,
+      supportsVision: !!match.supportsVision
+    };
+  }
+
+  function providerChain(settings, needsVision, taskType) {
     var keys = settings.keys || {};
-    var order = settings.provider && settings.provider !== 'auto'
-      ? [settings.provider].concat(Object.keys(PROVIDERS))
-      : ['groq', 'gemini', 'cerebras', 'openrouter', 'mistral', 'evoxa'];
+    var customs = customEntries(settings);
+    var customIds = customs.map(function (c) { return c.id; });
+    var policy = settings.routingPolicy || 'automatic';
+    var rawSel = String(settings.provider || 'auto');
+
+    // Explicit Local Model selected ("local" or "local:<modelId>") -> ZERO cloud providers!
+    if (rawSel === 'local' || rawSel.indexOf('local:') === 0) {
+      var explicitLocalId = rawSel.indexOf('local:') === 0 ? rawSel.slice(6) : '';
+      var lc = resolveLocalConfig(settings, explicitLocalId);
+      return lc ? [lc] : [];
+    }
+
+    // Explicit "Local only" routing policy -> strictly on-device, NEVER send data to cloud!
+    if (policy === 'local_only') {
+      var onlyLocal = resolveLocalConfig(settings, settings.preferredLocalModel || '');
+      return onlyLocal ? [onlyLocal] : [];
+    }
+
+    var AB = (typeof window !== 'undefined' && window.EvoxaAgentBrains) ? window.EvoxaAgentBrains : null;
+    var abIds = AB ? AB.IDS : [];
+
+    var manualSelected = !!(rawSel && rawSel !== 'auto');
+    var prefSel = (!manualSelected && policy === 'preferred' && settings.preferredBrain && settings.preferredBrain !== 'auto')
+      ? String(settings.preferredBrain) : '';
+    var primarySel = manualSelected ? rawSel : prefSel;
+    var order;
+    if (primarySel) {
+      if (manualSelected && (policy === 'manual' || !needsVision)) {
+        order = [primarySel];
+      } else {
+        order = [primarySel].concat(Object.keys(PROVIDERS), abIds, customIds);
+      }
+    } else if (policy === 'task_based') {
+      if (taskType === 'planning' || taskType === 'research' || taskType === 'tools') {
+        order = ['gemini', 'openrouter', 'xai', 'groq', 'mistral', 'cerebras'].concat(abIds, customIds, ['evoxa']);
+      } else {
+        order = ['groq', 'cerebras', 'gemini', 'mistral', 'openrouter', 'xai'].concat(abIds, customIds, ['evoxa']);
+      }
+    } else {
+      order = ['groq', 'gemini', 'xai', 'cerebras', 'openrouter', 'mistral'].concat(abIds, customIds, ['evoxa']);
+    }
+
     var seen = {};
     var out = [];
     order.forEach(function (id) {
-      if (seen[id] || !PROVIDERS[id]) return;
+      if (seen[id]) return;
       seen[id] = true;
+      if (AB && AB.isAgentBrainId(id)) {
+        var abSt = AB.getStatus(id, false);
+        if (abSt && abSt.enabled && abSt.ready && abSt.status === 'ready') {
+          var abCat = AB.CATALOG[id] || {};
+          var abModel = String((settings.models && settings.models[id]) || abSt.model || abCat.defaultModel || '').trim();
+          out.push({
+            id: id,
+            agentBrain: true,
+            model: abModel,
+            modelName: abCat.short || abSt.displayName || id,
+            mode: abSt.mode || '',
+            keyless: true
+          });
+        }
+        return;
+      }
+      var custom = null;
+      for (var ci = 0; ci < customs.length; ci++) if (customs[ci].id === id) custom = customs[ci];
       var def = PROVIDERS[id];
+      if (!custom && !def) return;
+      if (custom) {
+        if (needsVision && !custom.vision) return;
+        out.push({
+          id: id, key: custom.key, model: custom.model,
+          keyless: !custom.key, baseUrl: custom.baseUrl, vision: custom.vision
+        });
+        return;
+      }
       var key = String(keys[id] || '').trim();
       if (!key && !def.keyless) return;
       var model = String((settings.models && settings.models[id]) || def.defaultModel || '').trim();
       if (needsVision && !supportsImage(id, model)) return;
       out.push({ id: id, key: key, model: model, keyless: !!def.keyless });
     });
+
+    if (!manualSelected && out.length > 1) {
+      var now = Date.now();
+      if (policy === 'speed_oriented') {
+        out.sort(function (a, b) {
+          var ha = providerHealth[a.id], hb = providerHealth[b.id];
+          var sa = (ha && ha.latencyMs) ? (1000 / Math.max(100, ha.latencyMs)) : ((PROVIDERS[a.id] && PROVIDERS[a.id].speed) || 0.5);
+          var sb = (hb && hb.latencyMs) ? (1000 / Math.max(100, hb.latencyMs)) : ((PROVIDERS[b.id] && PROVIDERS[b.id].speed) || 0.5);
+          return sb - sa;
+        });
+      } else if (policy === 'reliability_first') {
+        out.sort(function (a, b) {
+          var ha = providerHealth[a.id] || {}, hb = providerHealth[b.id] || {};
+          var coolA = (ha.cooldownUntil && now < ha.cooldownUntil) ? -10 : 0;
+          var coolB = (hb.cooldownUntil && now < hb.cooldownUntil) ? -10 : 0;
+          var scoreA = coolA + (ha.lastOkAt ? 2 : 0) - (ha.errors || 0);
+          var scoreB = coolB + (hb.lastOkAt ? 2 : 0) - (hb.errors || 0);
+          return scoreB - scoreA;
+        });
+      }
+    }
+
+    // Smart local fallback when cloud providers hit limits / quota / offline (unless Cloud Only or Manual strict)
+    if (policy !== 'cloud_only' && policy !== 'manual' && settings.autoLocalFallback !== false && !needsVision) {
+      var fallbackLocal = resolveLocalConfig(settings, settings.preferredLocalModel || '');
+      if (fallbackLocal) {
+        fallbackLocal.isFallback = true;
+        out.push(fallbackLocal);
+      }
+    }
     return out;
   }
 
@@ -190,11 +442,25 @@
     return out;
   }
 
-  function parseSseLine(line, handler) {
+  function parseSseLine(line, handler, onDone) {
     if (!line || line.charAt(0) === ':') return;
     var payload = line.indexOf('data:') === 0 ? line.slice(5).trim() : line.trim();
-    if (!payload || payload === '[DONE]') return;
+    if (!payload) return;
+    if (payload === '[DONE]') { if (onDone) onDone(); return; }
     try { handler(JSON.parse(payload)); } catch (e) { }
+  }
+
+  function makeStreamError(message, opts) {
+    var e = new Error(message);
+    if (opts) {
+      if (opts.httpStatus !== undefined) e.httpStatus = opts.httpStatus;
+      if (opts.retryAfter !== undefined) e.retryAfter = opts.retryAfter;
+      if (opts.streamStatus) e.streamStatus = opts.streamStatus;
+      if (opts.partialText) e.partialText = opts.partialText;
+      if (opts.provider) e.provider = opts.provider;
+      if (opts.model) e.model = opts.model;
+    }
+    return e;
   }
 
   function streamGemini(cfg, system, messages, image, settings, onDelta) {
@@ -212,28 +478,60 @@
       encodeURIComponent(cfg.key);
 
     var text = '';
-    var reasoning = '';
+    var sawDone = false;
+    var finishReason = '';
     return window.EvoxaBridge.http({
       url: url,
       method: 'POST',
+      timeout: 45000,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       onLine: function (line) {
         parseSseLine(line, function (data) {
-          if (!data.candidates) return;
+          if (!data.candidates || !data.candidates[0]) return;
+          if (data.candidates[0].finishReason) {
+            sawDone = true;
+            finishReason = String(data.candidates[0].finishReason);
+          }
           var parts = (data.candidates[0].content && data.candidates[0].content.parts) || [];
           for (var i = 0; i < parts.length; i++) {
             if (parts[i].text) { text += parts[i].text; onDelta(parts[i].text); }
           }
-        });
+        }, function () { sawDone = true; });
       }
     }).then(function (res) {
       if (res.status >= 400 || res.error) {
-        throw new Error(normalizeError(res.status, res.body || res.error));
+        var msg = normalizeError(res.status, res.body || res.error);
+        var isTimeout = /\b(timeout|timed out)\b/i.test(String(res.error || msg));
+        var st = text.trim() ? 'interrupted' : (isTimeout ? 'timed_out' : 'provider_error');
+        throw makeStreamError(msg, {
+          httpStatus: res.status,
+          retryAfter: res.retryAfter,
+          streamStatus: st,
+          partialText: text,
+          provider: 'gemini',
+          model: cfg.model
+        });
       }
       if (!text && res.body) text = extractGeminiBody(res.body);
-      if (!text) throw new Error('Gemini returned an empty response.');
-      return { text: text, provider: 'gemini', model: cfg.model };
+      if (!text || !text.trim()) {
+        throw makeStreamError('Gemini returned an empty response.', {
+          httpStatus: res.status || 200,
+          streamStatus: 'empty',
+          provider: 'gemini',
+          model: cfg.model
+        });
+      }
+      var isTruncated = finishReason === 'MAX_TOKENS' || finishReason === 'SAFETY';
+      return {
+        text: text,
+        provider: 'gemini',
+        model: cfg.model,
+        streamStatus: isTruncated ? 'interrupted' : 'completed',
+        incomplete: isTruncated,
+        finishReason: finishReason,
+        sawDone: sawDone
+      };
     });
   }
 
@@ -255,10 +553,14 @@
     var urls = {
       evoxa: 'https://text.pollinations.ai/openai?referrer=evoxa',
       groq: 'https://api.groq.com/openai/v1/chat/completions',
+      xai: 'https://api.x.ai/v1/chat/completions',
       cerebras: 'https://api.cerebras.ai/v1/chat/completions',
       openrouter: 'https://openrouter.ai/api/v1/chat/completions',
       mistral: 'https://api.mistral.ai/v1/chat/completions'
     };
+    if (provider && provider.indexOf('custom') === 0) {
+      urls[provider] = normalizeBaseUrl(cfg.baseUrl) + '/chat/completions';
+    }
     var headers = {
       'Content-Type': 'application/json',
       'Accept': 'text/event-stream',
@@ -281,10 +583,11 @@
       // capped at 1,500 tokens and sampling settings are ignored.
       body.max_tokens = Math.min(settings.maxTokens || 1500, 1500);
     } else if (provider === 'groq') {
-      // GPT-OSS is a reasoning model: max_tokens can be consumed entirely by
-      // hidden reasoning, leaving an empty answer. Ask for low effort, hide the
-      // reasoning, and use the modern token parameter.
-      body.max_completion_tokens = settings.maxTokens || 1600;
+      // GPT-OSS is a reasoning model: give enough completion headroom so
+      // hidden reasoning never starves the visible answer, while honoring explicit test/ping caps.
+      body.max_completion_tokens = settings._isTest
+        ? (settings.maxTokens || 256)
+        : Math.max(settings.maxTokens || 2048, 2048);
       body.include_reasoning = false;
       if (/gpt-oss/i.test(cfg.model)) body.reasoning_effort = 'low';
     } else {
@@ -292,40 +595,83 @@
     }
 
     var text = '';
+    var reasoning = '';
+    var sawDone = false;
+    var finishReason = '';
     return window.EvoxaBridge.http({
       url: urls[provider],
       method: 'POST',
+      timeout: 45000,
       headers: headers,
       body: JSON.stringify(body),
       onLine: function (line) {
         parseSseLine(line, function (data) {
-          var delta = data.choices && data.choices[0] && data.choices[0].delta;
+          var ch = data.choices && data.choices[0];
+          if (ch && ch.finish_reason) {
+            sawDone = true;
+            finishReason = String(ch.finish_reason);
+          }
+          var delta = ch && ch.delta;
           if (delta && delta.reasoning) reasoning += delta.reasoning;
           var piece = delta && (delta.content || '');
           if (piece) { text += piece; onDelta(piece); }
-        });
+        }, function () { sawDone = true; });
       }
     }).then(function (res) {
       if (res.status >= 400 || res.error) {
-        throw new Error(normalizeError(res.status, res.body || res.error));
+        var msg = normalizeError(res.status, res.body || res.error);
+        var isTimeout = /\b(timeout|timed out)\b/i.test(String(res.error || msg));
+        var st = text.trim() ? 'interrupted' : (isTimeout ? 'timed_out' : 'provider_error');
+        throw makeStreamError(msg, {
+          httpStatus: res.status,
+          retryAfter: res.retryAfter,
+          streamStatus: st,
+          partialText: text,
+          provider: provider,
+          model: cfg.model
+        });
       }
       if (!text && res.body) {
         try {
           var j = JSON.parse(res.body);
           text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+          if (j.choices && j.choices[0] && j.choices[0].finish_reason) finishReason = String(j.choices[0].finish_reason);
         } catch (e) { }
       }
-      if (!text) {
-        if (reasoning) throw new Error('The model spent its whole reply on reasoning. Try again or pick a non-reasoning model.');
-        throw new Error('Provider returned an empty response.');
+      if (!text || !text.trim()) {
+        if (reasoning) {
+          throw makeStreamError('The model spent its whole reply on reasoning. Try again or pick a non-reasoning model.', {
+            httpStatus: res.status || 200,
+            streamStatus: 'empty',
+            provider: provider,
+            model: cfg.model
+          });
+        }
+        throw makeStreamError('Provider returned an empty response.', {
+          httpStatus: res.status || 200,
+          streamStatus: 'empty',
+          provider: provider,
+          model: cfg.model
+        });
       }
-      return { text: text, provider: provider, model: cfg.model };
+      var isTruncated = finishReason === 'length';
+      return {
+        text: text,
+        provider: provider,
+        model: cfg.model,
+        streamStatus: isTruncated ? 'interrupted' : 'completed',
+        incomplete: isTruncated,
+        finishReason: finishReason,
+        sawDone: sawDone
+      };
     });
   }
 
-  function cancelledError() {
+  function cancelledError(partialText) {
     var e = new Error('cancelled');
     e.cancelled = true;
+    e.streamStatus = 'cancelled';
+    if (partialText) e.partialText = String(partialText);
     return e;
   }
 
@@ -333,41 +679,171 @@
     return !!(opts && opts.isCancelled && opts.isCancelled());
   }
 
+  async function streamLocal(cfg, system, messages, image, settings, onDelta) {
+    if (image) {
+      throw makeStreamError('The installed 4-bit GGUF local model cannot read camera/screen images directly because a separate multimodal vision projector is not bundled. Switch to a vision-capable model, or use Share Screen text context.', {
+        streamStatus: 'provider_error', provider: 'local', model: cfg.model
+      });
+    }
+    var B = window.EvoxaBridge;
+    if (!B || !B.llm || !B.llm.supported()) {
+      throw makeStreamError('On-device inference runtime is unavailable.', {
+        streamStatus: 'provider_error', provider: 'local', model: cfg.model
+      });
+    }
+    var hist = Array.isArray(messages) ? messages.slice(-8).map(function (m) {
+      return { role: m.role, content: String(m.content || '').slice(0, 2200) };
+    }) : [];
+    var compactSys = String(system || '').slice(0, 2400);
+    var out = await B.llm.generateChat({
+      modelId: cfg.model,
+      system: compactSys,
+      messages: hist,
+      prompt: '',
+      maxTokens: Number(settings && settings.maxTokens) || 640,
+      temperature: settings && settings.temperature != null ? Number(settings.temperature) : 0.65
+    }, function (chunk) {
+      if (chunk && typeof onDelta === 'function') onDelta(chunk, chunk);
+    });
+    if (!out || !String(out.text || '').trim()) {
+      throw makeStreamError('Local model returned an empty response.', {
+        streamStatus: 'empty', provider: 'local', model: cfg.model
+      });
+    }
+    return {
+      text: String(out.text || ''),
+      provider: 'local',
+      model: cfg.modelName || cfg.model,
+      modelId: cfg.model,
+      tokensPerSec: out.tokensPerSec || 0,
+      firstTokenMs: out.firstTokenMs || 0,
+      streamStatus: 'completed',
+      sawDone: true
+    };
+  }
+
+  async function runProviderOnce(cfg, opts) {
+    if (cfg.agentBrain && typeof window !== 'undefined' && window.EvoxaAgentBrains) {
+      return await window.EvoxaAgentBrains.streamTurn(cfg, opts);
+    }
+    if (cfg.id === 'local') {
+      return await streamLocal(cfg, opts.system, opts.messages, opts.image, opts.settings, opts.onDelta);
+    }
+    if (cfg.id === 'gemini') {
+      return await streamGemini(cfg, opts.system, opts.messages, opts.image, opts.settings, opts.onDelta);
+    }
+    return await streamOpenAi(cfg, cfg.id, opts.system, opts.messages, opts.image, opts.settings, opts.onDelta);
+  }
+
   async function streamChat(opts) {
     var settings = opts.settings;
-    var chain = providerChain(settings, !!opts.image);
+    var AB = (typeof window !== 'undefined' && window.EvoxaAgentBrains) ? window.EvoxaAgentBrains : null;
+    if (AB) AB.listStatus(true);
+    var chain = providerChain(settings, !!opts.image, opts.taskType);
     if (!chain.length) {
-      throw new Error(settings.provider === 'auto'
-        ? 'No free brain connected yet.'
-        : 'That provider has no API key configured.');
+      var rawSel = String(settings.provider || '');
+      if (AB && AB.isAgentBrainId(rawSel)) {
+        var abSt = AB.getStatus(rawSel, false);
+        throw makeStreamError(
+          (abSt && (abSt.error || abSt.compatNote)) || (AB.CATALOG[rawSel].label + ' is not configured or ready yet.'),
+          { streamStatus: 'provider_error', provider: rawSel }
+        );
+      }
+      var noLocalMsg = (rawSel.indexOf('local') === 0 || settings.routingPolicy === 'local_only')
+        ? 'No local model is installed yet. Open Settings -> AI & Models to download one.'
+        : (settings.provider === 'auto' ? 'No free brain connected yet.' : 'That provider has no API key configured.');
+      throw makeStreamError(noLocalMsg, { streamStatus: 'provider_error' });
     }
+    var now = Date.now();
+    // In auto routing, move rate-limited cloud providers to the end; keep local fallback after healthy cloud brains
+    if ((!settings.provider || settings.provider === 'auto') && settings.routingPolicy !== 'manual' && settings.routingPolicy !== 'local_only') {
+      var healthy = [], cooled = [], locals = [];
+      chain.forEach(function (c) {
+        if (c.id === 'local') { locals.push(c); return; }
+        var h = providerHealth[c.id];
+        if (h && h.cooldownUntil && now < h.cooldownUntil) cooled.push(c);
+        else healthy.push(c);
+      });
+      chain = healthy.concat(cooled, locals);
+    }
+
     var errors = [];
+    var lastErr = null;
+    var cloudHitLimit = false;
     for (var i = 0; i < chain.length; i++) {
       if (isStopped(opts)) throw cancelledError();
       var cfg = chain[i];
+      if (cfg.id === 'local' && cfg.isFallback && cloudHitLimit && opts.onFallbackNotice) {
+        try { opts.onFallbackNotice(cfg); } catch (_) {}
+      }
       if (opts.onProvider) opts.onProvider(cfg);
-      try {
-        var out;
-        if (cfg.id === 'gemini') {
-          out = await streamGemini(cfg, opts.system, opts.messages, opts.image, settings, opts.onDelta);
-        } else {
-          out = await streamOpenAi(cfg, cfg.id, opts.system, opts.messages, opts.image, settings, opts.onDelta);
+      var t0 = Date.now();
+      var emptyRetries = 0;
+      while (emptyRetries <= 1) {
+        try {
+          var out = await runProviderOnce(cfg, opts);
+          if (isStopped(opts)) throw cancelledError(out && out.text);
+          noteProviderResult(cfg.id, true, 200, null, '', Date.now() - t0, out && out.text);
+          if (out && cfg.isFallback && cloudHitLimit) out.recoveredFromCloudLimit = true;
+          return out;
+        } catch (e) {
+          if (isStopped(opts) || e.cancelled) throw cancelledError(e && e.partialText);
+          lastErr = e;
+          noteProviderResult(cfg.id, false, e.httpStatus || 0, e.retryAfter, e.message, Date.now() - t0, e.partialText || '');
+          if (e.httpStatus === 429 || e.httpStatus === 402 || e.httpStatus === 0 || /limit|quota|no connection/i.test(e.message || '')) {
+            cloudHitLimit = true;
+          }
+          if (e.partialText && e.partialText.trim()) {
+            throw e;
+          }
+          if (e.streamStatus === 'empty' && emptyRetries === 0 && !/reasoning/i.test(e.message || '')) {
+            emptyRetries++;
+            continue;
+          }
+          errors.push(((PROVIDERS[cfg.id] && PROVIDERS[cfg.id].short) || (cfg.modelName || cfg.id)) + ': ' + e.message);
+          if (opts.onStatus) opts.onStatus(e.message);
+          break;
         }
-        if (isStopped(opts)) throw cancelledError();
-        return out;
-      } catch (e) {
-        // A STOP must not fall through to the next provider.
-        if (isStopped(opts) || e.cancelled) throw cancelledError();
-        errors.push(PROVIDERS[cfg.id].short + ': ' + e.message);
-        if (opts.onStatus) opts.onStatus(e.message);
       }
     }
-    throw new Error(errors.join(' · ') || 'All brains failed.');
+    var finalErr = makeStreamError(errors.join(' · ') || 'All brains failed.', {
+      streamStatus: (lastErr && lastErr.streamStatus) || 'provider_error',
+      httpStatus: lastErr && lastErr.httpStatus,
+      provider: lastErr && lastErr.provider,
+      model: lastErr && lastErr.model
+    });
+    throw finalErr;
   }
 
   // ------------------------------------------------------------------ tools
 
-  var TOOL_RE = /<tool\s+name=["']?([a-z_]+)["']?\s*>([\s\S]*?)<\/tool>/gi;
+  var TOOL_RE = /<tool\s+name=["']?([a-z0-9_]+)["']?\s*>([\s\S]*?)<\\?\/tool\s*>/gi;
+
+  var KNOWN_TOOL_NAMES = {
+    web_research: 1, web_search: 1, news_latest: 1, weather_get: 1,
+    books_search: 1, dictionary_lookup: 1, translate_text: 1, mcp_call: 1,
+    open_app: 1, app_action: 1, play_youtube: 1, play_spotify: 1,
+    open_maps: 1, open_url: 1, dial: 1, sms: 1,
+    whatsapp_send: 1, whatsapp_contacts: 1, whatsapp_schedules: 1, whatsapp_cancel: 1,
+    alarm: 1, timer: 1, remind: 1, flashlight: 1,
+    volume: 1, volume_set: 1, volume_adjust: 1, media: 1, notify: 1,
+    device_info: 1, power_status: 1, storage_summary: 1,
+    remember: 1, forget: 1, note: 1, task: 1, copy: 1, share: 1, vibrate: 1,
+    screenshot: 1, clipboard_read: 1, capabilities_status: 1,
+    cu_inspect: 1, cu_find: 1, cu_execute: 1, cu_stop: 1,
+    nav: 1, browser_open: 1, browser_search: 1, browser_tab: 1, look_at_image: 1,
+    app_list: 1, app_info: 1, brightness_set: 1, brightness_adjust: 1
+  };
+
+  function isKnownToolName(name) {
+    var k = String(name || '').toLowerCase().trim();
+    if (!k) return false;
+    if (KNOWN_TOOL_NAMES[k]) return true;
+    if (typeof window !== 'undefined' && window.EvoxaTools && typeof window.EvoxaTools.has === 'function') {
+      return !!window.EvoxaTools.has(k);
+    }
+    return false;
+  }
 
   function extractTools(text) {
     var calls = [];
@@ -380,19 +856,111 @@
       calls.push({ name: name.toLowerCase(), args: args });
       return '';
     });
-    clean = clean.replace(/\n{3,}/g, '\n\n').trim();
+
+    // Small 4-bit GGUF models sometimes emit fenced or bare JSON tool calls:
+    // ```json\n{"tool":"web_research","args":{"query":"..."}}\n```
+    // or {"name":"web_research","arguments":{"query":"..."}}
+    clean = clean.replace(/```(?:json|tool|tool_call)?\s*([\s\S]*?)```/gi, function (full, body) {
+      try {
+        var obj = JSON.parse(String(body || '').trim());
+        var nm = obj && (obj.tool || obj.name || (obj['function'] && obj['function'].name));
+        if (nm && isKnownToolName(nm)) {
+          var ag = obj.args || obj.arguments || obj.parameters || (obj['function'] && obj['function'].arguments) || {};
+          if (typeof ag === 'string') { try { ag = JSON.parse(ag); } catch (e) { ag = { raw: ag }; } }
+          calls.push({ name: String(nm).toLowerCase(), args: ag || {} });
+          return '';
+        }
+      } catch (e) { }
+      return full;
+    });
+
+    // Match compact single-object JSON tool calls not already captured by <tool> tags
+    if (!calls.length) {
+      clean = clean.replace(/\{[^{}]*"(?:tool|name)"\s*:\s*"([a-z0-9_]+)"[^{}]*(?:"(?:args|arguments|parameters)"\s*:\s*\{[^{}]*\}[^{}]*)?\}/gi, function (full, nm) {
+        if (!isKnownToolName(nm)) return full;
+        try {
+          var obj = JSON.parse(full);
+          var ag = obj.args || obj.arguments || obj.parameters || {};
+          if (typeof ag === 'string') { try { ag = JSON.parse(ag); } catch (e) { ag = { raw: ag }; } }
+          calls.push({ name: String(nm).toLowerCase(), args: ag || {} });
+          return '';
+        } catch (e) { return full; }
+      });
+    }
+
+    // Strip any dangling/unclosed tool tag that was cut off mid-stream.
+    clean = clean.replace(/<tool\s+name=[\s\S]*$/i, '').replace(/\n{3,}/g, '\n\n').trim();
     return { text: clean, calls: calls };
   }
 
+  function buildCompactLocalSystem(opts) {
+    opts = opts || {};
+    var d = opts.date || new Date();
+    var tz = opts.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    var dateStr = d.toLocaleString([], { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: tz });
+    var facts = Array.isArray(opts.facts) && opts.facts.length
+      ? opts.facts.slice(-8).map(function (f) { return '- ' + String(f).slice(0, 120); }).join('\n')
+      : '- (none)';
+    var modeRule = opts.mode === 'brief'
+      ? 'Keep answers concise (under 90 words).'
+      : 'Be direct, accurate, and conversational.';
+    return [
+      'You are EVOXA, an intelligent Android AI assistant.',
+      'Verified date/time: ' + dateStr + ' (' + tz + '). Never guess dates from old training data.',
+      'User facts:\n' + facts,
+      'You can call real tools using ONLY:\n<tool name="TOOL_NAME">{"arg":"value"}</tool>',
+      'Core tools:',
+      '- web_research {"query":"..."} (live search, Google AI Overview & cited pages — use for current events/facts)',
+      '- news_latest {"query":"..."} | weather_get {"location":"city"} | translate_text {"text":"...","to":"..."}',
+      '- open_app {"q":"app"} | play_youtube {"query":"..."} | open_maps {"query":"..."} | alarm {"hour":7,"minute":30} | timer {"seconds":300}',
+      '- flashlight {"on":true} | volume_set {"stream":"media","percent":60} | device_info {} | remember {"fact":"..."} | note {"text":"..."} | task {"text":"..."}',
+      'Rules: Never claim you searched the web or ran an action without calling the tool first. Cite dates & URLs from tool results. Action Verification Rule: after a tool call, only say the action happened when the tool result reports success; if it failed, say so with the reason. ' + modeRule
+    ].join('\n');
+  }
+
+  function compactToolResultsMessage(results, maxChars) {
+    var limit = Math.max(500, Number(maxChars) || 1550);
+    var lines = ['TOOL RESULTS (real data — summarize accurately and cite sources; do not call the same tool again):'];
+    (results || []).forEach(function (r) {
+      var res = r && r.result ? r.result : {};
+      var slim = { ok: !!res.ok };
+      if (res.error) slim.error = String(res.error).slice(0, 140);
+      if (res.directAnswer) slim.answer = String(res.directAnswer).slice(0, 500);
+      if (res.summary && !slim.answer) slim.summary = String(res.summary).slice(0, 420);
+      if (res.verificationStatement) slim.verification = String(res.verificationStatement).slice(0, 180);
+      if (res.aiOverview && res.aiOverview.summary) slim.aiOverview = String(res.aiOverview.summary).slice(0, 320);
+      if (Array.isArray(res.results)) {
+        slim.sources = res.results.slice(0, 3).map(function (x) {
+          return {
+            title: String(x.title || '').slice(0, 80),
+            url: String(x.url || ''),
+            snippet: String(x.fullPassage || x.snippet || '').slice(0, 180)
+          };
+        });
+      } else if (!slim.answer && !slim.summary) {
+        var raw = JSON.stringify(res).replace(/"imageBase64":"[^"]{80,}"/g, '"imageBase64":"[omitted]"');
+        slim.data = raw.slice(0, 350);
+      }
+      lines.push('- ' + r.name + ': ' + JSON.stringify(slim));
+    });
+    return lines.join('\n').slice(0, limit);
+  }
+
   async function executeTools(calls, ctx) {
+    var AB = (typeof window !== 'undefined' && window.EvoxaAgentBrains) ? window.EvoxaAgentBrains : null;
+    var FORBID_RE = /^(?:bash|sh|shell|exec|run_command|terminal|write_file|edit_file|multiedit|patch|apply_patch|delete_file|read_file|list_dir|glob|grep|git|git_commit|git_push|notebookedit)$/i;
     var results = [];
     for (var i = 0; i < calls.length; i++) {
       var c = calls[i];
       var result;
-      try {
-        result = await ctx.tool(c.name, c.args || {});
-      } catch (e) {
-        result = { ok: false, error: String(e.message || e) };
+      if ((AB && AB.isForbiddenCodingTool(c.name)) || FORBID_RE.test(String(c.name || '').trim())) {
+        result = { ok: false, blocked: true, error: 'Blocked by EVOXA non-coding firewall: coding/shell/filesystem tools are not permitted inside EVOXA.' };
+      } else {
+        try {
+          result = await ctx.tool(c.name, c.args || {});
+        } catch (e) {
+          result = { ok: false, error: String(e.message || e) };
+        }
       }
       results.push({ name: c.name, args: c.args, result: result });
       if (ctx.onTool) ctx.onTool(c.name, c.args, result);
@@ -403,7 +971,11 @@
   function toolResultsMessage(results) {
     var lines = ['TOOL RESULTS (real output from the device — use it, do not repeat raw JSON unless asked):'];
     results.forEach(function (r) {
-      lines.push('- ' + r.name + ': ' + JSON.stringify(r.result));
+      // A screenshot preview travels as a real image on the next round; never
+      // paste megabytes of base64 into the conversation text.
+      var dumped = JSON.stringify(r.result)
+        .replace(/"imageBase64":"[^"]{80,}"/g, '"imageBase64":"[image attached separately]"');
+      lines.push('- ' + r.name + ': ' + dumped);
     });
     lines.push('Now answer the user naturally. If the action failed, say so briefly and offer an alternative. Do not emit the same tool call again unless it failed for a fixable reason.');
     return lines.join('\n');
@@ -421,9 +993,23 @@
       .replace(/\s+/g, ' ').trim();
   }
 
-  async function webSearch(query) {
+  async function webSearch(query, settings, ctx) {
     var qq = String(query || '').trim();
     if (!qq) return { ok: false, error: 'empty query' };
+    ctx = ctx || {};
+    if (window.EvoxaTemporal) {
+      var origQ = String(ctx.originalUserQuery || qq).trim();
+      var tv = window.EvoxaTemporal.validateAndNormalizeQuery(origQ, qq);
+      if (tv && tv.normalized_query) qq = tv.normalized_query;
+    }
+    if (window.EvoxaTools && window.EvoxaTools.has('web_research')) {
+      var r = await window.EvoxaTools.execute('web_research', {
+        query: qq,
+        originalQuery: String(ctx.originalUserQuery || qq).trim(),
+        bypassCache: !!ctx.bypassCache
+      }, { settings: settings || {}, bridge: window.EvoxaBridge, originalUserQuery: String(ctx.originalUserQuery || qq).trim() });
+      if (r && r.ok) return r;
+    }
     var B = window.EvoxaBridge;
 
     if (/weather|temperature|forecast|rain/i.test(qq)) {
@@ -457,6 +1043,25 @@
     }
 
     if (!results.length) {
+      var bing = await B.http({
+        url: 'https://www.bing.com/search?q=' + encodeURIComponent(qq) + '&format=rss',
+        headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126 Mobile Safari/537.36' }
+      });
+      if (bing && bing.status === 200 && bing.body) {
+        var bItems = String(bing.body).match(/<item>[\s\S]*?<\/item>/gi) || [];
+        bItems.slice(0, 5).forEach(function (it) {
+          var tM = /<title>([\s\S]*?)<\/title>/i.exec(it);
+          var lM = /<link>([\s\S]*?)<\/link>/i.exec(it);
+          var dM = /<description>([\s\S]*?)<\/description>/i.exec(it);
+          var bt = stripTags(tM ? tM[1] : '');
+          var bu = (lM ? lM[1].trim() : '');
+          var bd = stripTags(dM ? dM[1] : '').slice(0, 300);
+          if (bt && /^https?:\/\//i.test(bu)) results.push({ title: bt, url: bu, snippet: bd });
+        });
+      }
+    }
+
+    if (!results.length) {
       var wiki = await B.http({
         url: 'https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=' +
           encodeURIComponent(qq) + '&gsrlimit=4&prop=extracts&exintro=1&explaintext=1&format=json'
@@ -473,7 +1078,7 @@
       }
     }
 
-    if (!results.length) return { ok: false, error: 'No live results. Answer from your own knowledge and say it may be outdated.' };
+    if (!results.length) return { ok: false, error: 'Live web search returned no verified results right now. Tell the user clearly that you could not verify this online instead of guessing facts, dates, or credits.' };
     return { ok: true, source: 'web', results: results };
   }
 
@@ -527,7 +1132,7 @@
       return 'I am Evoxa — your on-device intelligence layer. I can run fully offline for core tasks, and I can plug into free cloud models when you connect a key.';
     }
     if (/what can you do|help|capabilities/i.test(low)) {
-      return 'Even offline I can:\n\n- Control device functions: apps, flashlight, volume, alarms, timers, reminders, media, notifications, sharing.\n- Remember facts, notes and tasks.\n- Do maths, dates and quick lookups from memory.\n\nWith a free API key (Gemini, Groq, Cerebras, OpenRouter or Mistral) I gain full reasoning, coding, vision and live web search. Add one in **Settings → Brain**.';
+      return 'Even offline I can:\n\n- Control device functions: apps, flashlight, volume, alarms, timers, reminders, media, notifications, sharing.\n- Remember facts, notes and tasks.\n- Do maths, dates and quick lookups from memory.\n\nWith a free API key (Gemini, Groq, Cerebras, OpenRouter or Mistral — or an xAI Grok key) I gain full reasoning, coding, vision and live web search. Add one in **Settings → Brain**.';
     }
 
     if (/(what.*time|current time|time is it)/i.test(low)) {
@@ -669,7 +1274,7 @@
     var hint = ctx.hasKey
       ? 'My cloud brains are unreachable right now, so I am running on my local fallback.'
       : 'I am offline-only right now — no free brain key is connected.';
-    return hint + '\n\nI can still handle device actions, memory, timers, alarms, maths, time and notes. For open-ended reasoning, add a free key in **Settings → Brain** (Gemini and Groq both have generous free tiers).';
+    return hint + '\n\nI can still handle device actions, memory, timers, alarms, maths, time and notes. For open-ended reasoning, add a free key in **Settings → Brain** (Gemini and Groq Cloud both have generous free tiers; xAI Grok also works with an xAI key).';
   }
 
   async function resolveYouTube(query) {
@@ -746,10 +1351,22 @@
   // ---------------------------------------------------------------- testing
 
   async function testProvider(id, settings) {
+    if (typeof window !== 'undefined' && window.EvoxaAgentBrains && window.EvoxaAgentBrains.isAgentBrainId(id)) {
+      return window.EvoxaAgentBrains.testConnection(id);
+    }
     var def = PROVIDERS[id];
-    var key = String((settings.keys && settings.keys[id]) || '').trim();
-    if (!key && !def.keyless) return { ok: false, error: 'Add a key first.' };
-    var model = (settings.models && settings.models[id]) || def.defaultModel;
+    var custom = null;
+    if (id.indexOf('custom') === 0) {
+      var cs = customEntries(settings).filter(function (c) { return c.id === id; });
+      custom = cs[0] || null;
+      if (!custom) return { ok: false, error: 'Endpoint not configured.' };
+      if (!def) def = { label: custom.label, short: custom.label, defaultModel: custom.model, keyless: !custom.key };
+    }
+    if (!def) return { ok: false, error: 'Unknown provider.' };
+    var key = custom ? custom.key : String((settings.keys && settings.keys[id]) || '').trim();
+    if (!key && !def.keyless && !custom) return { ok: false, error: 'Add a key first.' };
+    var model = custom ? custom.model
+      : (settings.models && settings.models[id]) || def.defaultModel;
     var system = 'Reply with exactly: EVOXA ONLINE';
     var messages = [{ role: 'user', content: 'Ping.' }];
     try {
@@ -758,8 +1375,8 @@
         out = await streamGemini({ id: id, key: key, model: model }, system, messages, null,
           { temperature: 0, maxTokens: 64 }, function () { });
       } else {
-        out = await streamOpenAi({ id: id, key: key, model: model, keyless: !!def.keyless }, id, system, messages, null,
-          { temperature: 0, maxTokens: 256 }, function () { });
+        out = await streamOpenAi({ id: id, key: key, model: model, keyless: !!def.keyless, baseUrl: def.baseUrl || (custom && custom.baseUrl) || '' }, id, system, messages, null,
+          { temperature: 0, maxTokens: 256, _isTest: true }, function () { });
       }
       return { ok: true, text: String(out.text || '').slice(0, 80), model: model };
     } catch (e) {
@@ -775,14 +1392,21 @@
     PROVIDERS: PROVIDERS,
     TOOL_HELP: TOOL_HELP,
     chain: providerChain,
+    readyLocalModels: readyLocalModels,
+    resolveLocalConfig: resolveLocalConfig,
+    registerCustom: registerCustom,
+    customEntries: customEntries,
     stream: streamChat,
     extractTools: extractTools,
+    buildCompactLocalSystem: buildCompactLocalSystem,
+    compactToolResultsMessage: compactToolResultsMessage,
     executeTools: executeTools,
     toolResultsMessage: toolResultsMessage,
     webSearch: webSearch,
     resolveYouTube: resolveYouTube,
     offline: offlineAnswer,
     test: testProvider,
+    health: function () { return JSON.parse(JSON.stringify(providerHealth)); },
     parseDuration: parseDuration,
     parseClock: parseClock,
     safeMath: safeMath

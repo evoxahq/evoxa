@@ -1,50 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- outer ring -->
-    <path
-        android:strokeColor="#22D3EE"
-        android:strokeWidth="2.2"
-        android:strokeAlpha="0.85"
-        android:fillColor="#00000000"
-        android:pathData="M54,54m-31,0a31,31 0 1,1 62,0a31,31 0 1,1 -62,0" />
-    <!-- segmented ring -->
-    <path
-        android:strokeColor="#67E8F9"
-        android:strokeWidth="3.4"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M31.5,43.5 A26,26 0 0,1 43.5,31.5" />
-    <path
-        android:strokeColor="#67E8F9"
-        android:strokeWidth="3.4"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M64.5,31.5 A26,26 0 0,1 76.5,43.5" />
-    <path
-        android:strokeColor="#67E8F9"
-        android:strokeWidth="3.4"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M76.5,64.5 A26,26 0 0,1 64.5,76.5" />
-    <path
-        android:strokeColor="#67E8F9"
-        android:strokeWidth="3.4"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M43.5,76.5 A26,26 0 0,1 31.5,64.5" />
-    <!-- core glow -->
-    <path
-        android:fillColor="#0E7490"
-        android:fillAlpha="0.55"
-        android:pathData="M54,54m-15,0a15,15 0 1,1 30,0a15,15 0 1,1 -30,0" />
-    <path
-        android:fillColor="#22D3EE"
-        android:pathData="M54,54m-9,0a9,9 0 1,1 18,0a9,9 0 1,1 -18,0" />
-    <path
-        android:fillColor="#ECFEFF"
-        android:pathData="M54,54m-4.4,0a4.4,4.4 0 1,1 8.8,0a4.4,4.4 0 1,1 -8.8,0" />
+    <!-- Top Kinetic Prism Wing -->
+    <path android:pathData="M35.4,47.8 C37.9,35.4 50.3,30.4 68.9,34.2 L63.3,41.6 C51.5,39.7 44.7,43.5 42.8,47.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="35"
+                android:startY="32"
+                android:endX="70"
+                android:endY="46"
+                android:startColor="#38BDF8"
+                android:endColor="#6366F1" />
+        </aapt:attr>
+    </path>
+    <!-- Bottom Kinetic Prism Wing -->
+    <path android:pathData="M35.4,60.2 C37.9,72.6 50.3,77.6 68.9,73.8 L63.3,66.4 C51.5,68.3 44.7,64.5 42.8,60.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="35"
+                android:startY="75"
+                android:endX="70"
+                android:endY="62"
+                android:startColor="#7C3AED"
+                android:endColor="#A855F7" />
+        </aapt:attr>
+    </path>
+    <!-- Center Nexus Vector -->
+    <path android:pathData="M32.9,54.0 L50.3,48.4 L75.1,54.0 L50.3,59.6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="33"
+                android:startY="54"
+                android:endX="75"
+                android:endY="54"
+                android:startColor="#C4B5FD"
+                android:centerColor="#8B5CF6"
+                android:endColor="#38BDF8" />
+        </aapt:attr>
+    </path>
 </vector>
